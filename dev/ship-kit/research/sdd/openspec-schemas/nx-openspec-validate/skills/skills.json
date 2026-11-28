@@ -1,0 +1,44 @@
+{
+  "skills": [
+    {
+      "name": "nx-devkit-tsdown",
+      "path": "nx-devkit-tsdown/SKILL.md",
+      "description": "Zero-config Nx plugin that infers a `build` target from tsdown.config.ts files"
+    },
+    {
+      "name": "nx-devkit-oxlint",
+      "path": "nx-devkit-oxlint/SKILL.md",
+      "description": "Zero-config Nx plugin that infers a `lint` target from .oxlintrc config files"
+    },
+    {
+      "name": "nx-devkit-biome",
+      "path": "nx-devkit-biome/SKILL.md",
+      "description": "Nx plugin that infers format, format-check, and lint targets from biome.json/biome.jsonc"
+    },
+    {
+      "name": "nx-devkit-typescript",
+      "path": "nx-devkit-typescript/SKILL.md",
+      "description": "Preset Nx plugin — one command bootstraps typecheck, test, lint, format, and build targets from config files you already keep. No project.json required."
+    },
+    {
+      "name": "nx-skill",
+      "path": "nx-skill/SKILL.md",
+      "description": "Manage SKILL.md lifecycle through Nx — build, lint, validate, os-check, size-check, and security scan targets inferred from SKILL.md files"
+    },
+    {
+      "name": "nx-devkit-prepare-for-release",
+      "path": "nx-devkit-prepare-for-release/SKILL.md",
+      "description": "General-purpose Nx tool plugin that bootstraps a workspace of packages onto npm by publishing 0.0.0 placeholders and emitting `npm trust github` commands for OIDC trusted publishing."
+    },
+    {
+      "name": "nx-vs-nx",
+      "path": "nx-vs-nx/SKILL.md",
+      "description": "Explains how @nx-devkit plugins extend Nx without replacing it"
+    },
+    {
+      "name": "nx-e2e-demo",
+      "path": "nx-e2e-demo/SKILL.md",
+      "description": "End-to-end validation skill for verifying all @nx-devkit plugins work together"
+    }
+  ]
+}

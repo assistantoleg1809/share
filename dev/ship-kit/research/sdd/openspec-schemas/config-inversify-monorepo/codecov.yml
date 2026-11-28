@@ -1,0 +1,240 @@
+coverage:
+  status:
+    project:
+      default: false
+      '@inversifyjs/ajv-validation':
+        flags:
+          - '@inversifyjs/ajv-validation'
+      '@inversifyjs/binding-decorators':
+        flags:
+          - '@inversifyjs/binding-decorators'
+      '@inversifyjs/class-validation':
+        flags:
+          - '@inversifyjs/class-validation'
+      '@inversifyjs/common':
+        flags:
+          - '@inversifyjs/common'
+      '@inversifyjs/config':
+        flags:
+          - '@inversifyjs/config'
+      '@inversifyjs/config-dotenv':
+        flags:
+          - '@inversifyjs/config-dotenv'
+      '@inversifyjs/config-yaml':
+        flags:
+          - '@inversifyjs/config-yaml'
+      '@inversifyjs/container':
+        flags:
+          - '@inversifyjs/container'
+      '@inversifyjs/core':
+        flags:
+          - '@inversifyjs/core'
+      '@inversifyjs/create-http':
+        flags:
+          - '@inversifyjs/create-http'
+      '@inversifyjs/eslint-plugin-require-extensions':
+        flags:
+          - '@inversifyjs/eslint-plugin-require-extensions'
+      '@inversifyjs/framework-core':
+        flags:
+          - '@inversifyjs/framework-core'
+      '@inversifyjs/framework-cqrs':
+        flags:
+          - '@inversifyjs/framework-cqrs'
+      '@inversifyjs/framework-cqrs-amqp':
+        flags:
+          - '@inversifyjs/framework-cqrs-amqp'
+      '@inversifyjs/grpc-core':
+        flags:
+          - '@inversifyjs/grpc-core'
+      '@inversifyjs/grpc-js':
+        flags:
+          - '@inversifyjs/grpc-js'
+      '@inversifyjs/http-better-auth':
+        flags:
+          - '@inversifyjs/http-better-auth'
+      '@inversifyjs/http-core':
+        flags:
+          - '@inversifyjs/http-core'
+      '@inversifyjs/http-insights-ui':
+        flags:
+          - '@inversifyjs/http-insights-ui'
+      '@inversifyjs/http-instrumentation-core':
+        flags:
+          - '@inversifyjs/http-instrumentation-core'
+      '@inversifyjs/http-open-api':
+        flags:
+          - '@inversifyjs/http-open-api'
+      '@inversifyjs/http-opentelemetry':
+        flags:
+          - '@inversifyjs/http-opentelemetry'
+      '@inversifyjs/http-sse':
+        flags:
+          - '@inversifyjs/http-sse'
+      '@inversifyjs/http-uwebsockets':
+        flags:
+          - '@inversifyjs/http-uwebsockets'
+      '@inversifyjs/http-validation':
+        flags:
+          - '@inversifyjs/http-validation'
+      '@inversifyjs/json-schema-2-type-metadata':
+        flags:
+          - '@inversifyjs/json-schema-2-type-metadata'
+      '@inversifyjs/json-schema-2-typescript':
+        flags:
+          - '@inversifyjs/json-schema-2-typescript'
+      '@inversifyjs/json-schema-pointer':
+        flags:
+          - '@inversifyjs/json-schema-pointer'
+      '@inversifyjs/json-schema-utils':
+        flags:
+          - '@inversifyjs/json-schema-utils'
+      '@inversifyjs/logger':
+        flags:
+          - '@inversifyjs/logger'
+      '@inversifyjs/open-api-2-typescript':
+        flags:
+          - '@inversifyjs/open-api-2-typescript'
+      '@inversifyjs/open-api-utils':
+        flags:
+          - '@inversifyjs/open-api-utils'
+      '@inversifyjs/open-api-validation':
+        flags:
+          - '@inversifyjs/open-api-validation'
+      '@inversifyjs/plugin-dispose':
+        flags:
+          - '@inversifyjs/plugin-dispose'
+      '@inversifyjs/prototype-utils':
+        flags:
+          - '@inversifyjs/prototype-utils'
+      '@inversifyjs/reflect-metadata-utils':
+        flags:
+          - '@inversifyjs/reflect-metadata-utils'
+      '@inversifyjs/standard-schema-validation':
+        flags:
+          - '@inversifyjs/standard-schema-validation'
+      '@inversifyjs/strongly-typed':
+        flags:
+          - '@inversifyjs/strongly-typed'
+      '@inversifyjs/uri':
+        flags:
+          - '@inversifyjs/uri'
+flags:
+  '@inversifyjs/ajv-validation':
+    paths:
+      - packages/framework/validation/libraries/ajv
+  '@inversifyjs/binding-decorators':
+    paths:
+      - packages/container/libraries/binding-decorators/
+  '@inversifyjs/class-validation':
+    paths:
+      - packages/framework/validation/libraries/class-validator
+  '@inversifyjs/common':
+    paths:
+      - packages/container/libraries/common/
+  '@inversifyjs/config':
+    paths:
+      - packages/framework/config
+  '@inversifyjs/config-dotenv':
+    paths:
+      - packages/framework/config-dotenv
+  '@inversifyjs/config-yaml':
+    paths:
+      - packages/framework/config-yaml
+  '@inversifyjs/container':
+    paths:
+      - packages/container/libraries/container/
+  '@inversifyjs/core':
+    paths:
+      - packages/container/libraries/core/
+  '@inversifyjs/create-http':
+    paths:
+      - packages/framework/http/tools/create-http
+  '@inversifyjs/eslint-plugin-require-extensions':
+    paths:
+      - packages/foundation/tools/eslint-plugin-require-extensions
+  '@inversifyjs/framework-core':
+    paths:
+      - packages/framework/core
+  '@inversifyjs/framework-cqrs':
+    paths:
+      - packages/framework/cqrs
+  '@inversifyjs/framework-cqrs-amqp':
+    paths:
+      - packages/framework/cqrs-amqp
+  '@inversifyjs/grpc-core':
+    paths:
+      - packages/framework/grpc/libraries/core
+  '@inversifyjs/grpc-js':
+    paths:
+      - packages/framework/grpc/libraries/grpc-js
+  '@inversifyjs/http-better-auth':
+    paths:
+      - packages/framework/http/libraries/better-auth
+  '@inversifyjs/http-core':
+    paths:
+      - packages/framework/http/libraries/core
+  '@inversifyjs/http-insights-ui':
+    paths:
+      - packages/framework/http/tools/http-insights-ui
+  '@inversifyjs/http-instrumentation-core':
+    paths:
+      - packages/framework/http/libraries/instrumentation-core
+  '@inversifyjs/http-open-api':
+    paths:
+      - packages/framework/http/libraries/open-api
+  '@inversifyjs/http-opentelemetry':
+    paths:
+      - packages/framework/http/libraries/opentelemetry
+  '@inversifyjs/http-sse':
+    paths:
+      - packages/framework/http/libraries/sse
+  '@inversifyjs/http-uwebsockets':
+    paths:
+      - packages/framework/http/libraries/uwebsockets
+  '@inversifyjs/http-validation':
+    paths:
+      - packages/framework/http/libraries/validation
+  '@inversifyjs/json-schema-2-type-metadata':
+    paths:
+      - packages/json-schema/libraries/json-schema-2-type-metadata
+  '@inversifyjs/json-schema-2-typescript':
+    paths:
+      - packages/json-schema/libraries/json-schema-2-typescript
+  '@inversifyjs/json-schema-pointer':
+    paths:
+      - packages/json-schema/libraries/json-schema-pointer
+  '@inversifyjs/json-schema-utils':
+    paths:
+      - packages/json-schema/libraries/json-schema-utils
+  '@inversifyjs/logger':
+    paths:
+      - packages/logger
+  '@inversifyjs/open-api-2-typescript':
+    paths:
+      - packages/open-api/libraries/open-api-2-typescript
+  '@inversifyjs/open-api-utils':
+    paths:
+      - packages/open-api/libraries/open-api-utils
+
+  '@inversifyjs/open-api-validation':
+    paths:
+      - packages/framework/validation/libraries/openapi
+  '@inversifyjs/plugin-dispose':
+    paths:
+      - packages/container/libraries/plugin-dispose
+  '@inversifyjs/prototype-utils':
+    paths:
+      - packages/foundation/libraries/prototype-utils
+  '@inversifyjs/reflect-metadata-utils':
+    paths:
+      - packages/foundation/libraries/reflect-metadata-utils
+  '@inversifyjs/standard-schema-validation':
+    paths:
+      - packages/framework/validation/libraries/standard-schema
+  '@inversifyjs/strongly-typed':
+    paths:
+      - packages/container/libraries/strongly-typed
+  '@inversifyjs/uri':
+    paths:
+      - packages/uri

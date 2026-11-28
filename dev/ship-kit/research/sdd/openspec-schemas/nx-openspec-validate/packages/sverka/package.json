@@ -1,0 +1,80 @@
+{
+  "name": "@nx-devkit/sverka",
+  "version": "0.0.5",
+  "private": false,
+  "description": "Nx plugin: a sverka config infers one cached Nx target per sverka step — no project.json required.",
+  "keywords": [
+    "ci",
+    "nx",
+    "nx-plugin",
+    "sverka",
+    "workflow",
+    "zero-config"
+  ],
+  "homepage": "https://github.com/nx-devkit/nx.ts/tree/main/packages/sverka",
+  "bugs": {
+    "url": "https://github.com/nx-devkit/nx.ts/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nx-devkit/nx.ts",
+    "directory": "packages/sverka"
+  },
+  "files": [
+    "dist",
+    "executors.json",
+    "generators.json",
+    "src/executors/step/schema.json",
+    "src/generators/init/schema.json",
+    "src/generators/config/schema.json",
+    "README.md"
+  ],
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./plugin": {
+      "types": "./dist/plugin.d.mts",
+      "default": "./dist/plugin.mjs"
+    },
+    "./generators/init": {
+      "types": "./dist/generators/init/generator.d.mts",
+      "default": "./dist/generators/init/generator.mjs"
+    },
+    "./generators/config": {
+      "types": "./dist/generators/config/generator.d.mts",
+      "default": "./dist/generators/config/generator.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build -- --clean"
+  },
+  "dependencies": {
+    "@nx/devkit": "^24.0.0",
+    "@sverka/runtime": "^0.2.28",
+    "@sverka/sdk": "^0.2.28",
+    "@sverka/workflow": "^0.2.28",
+    "jsonc-parser": "^3.3.1"
+  },
+  "devDependencies": {
+    "@nx-devkit/internal": "0.0.0",
+    "@types/node": "^26.6.6",
+    "tsdown": "^0.23.7",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.0"
+  },
+  "executors": "./executors.json",
+  "generators": "./generators.json"
+}

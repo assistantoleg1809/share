@@ -1,0 +1,69 @@
+packages:
+  - packages/container/examples/*
+  - packages/container/libraries/*
+  - packages/container/tools/*
+  - packages/docs/services/*
+  - packages/docs/tools/*
+  - packages/docs-mintlify
+  - packages/foundation/libraries/*
+  - packages/foundation/tools/*
+  - packages/framework/*
+  - packages/framework/grpc/libraries/*
+  - packages/framework/grpc/tools/*
+  - packages/framework/http/libraries/*
+  - packages/framework/http/tools/*
+  - packages/framework/validation/libraries/*
+  - packages/json-schema/libraries/*
+  - packages/logger
+  - packages/uri
+  - packages/open-api/libraries/*
+enablePrePostScripts: true
+strictPeerDependencies: false
+allowBuilds:
+  '@apollo/protobufjs': true
+  '@nestjs/core': true
+  '@prisma/engines': true
+  '@swc/core': true
+  better-sqlite3: true
+  core-js: true
+  core-js-pure: true
+  esbuild: true
+  grpc-tools: true
+  oxc-resolver: true
+  prisma: true
+  sharp: true
+  '@scarf/scarf': false
+  lmdb: false
+  msgpackr-extract: false
+  keytar: false
+  puppeteer: false
+  '@playwright/browser-chromium': false
+  onnxruntime-node: false
+  protobufjs: false
+  '@parcel/watcher': false
+minimumReleaseAge: 1440
+
+minimumReleaseAgeExclude:
+  - '@inversifyjs/*'
+  - inversify
+
+overrides:
+  # @prisma/adapter-better-sqlite3 depends on better-sqlite3 12, which builds an
+  # ABI-specific addon. 13 ships a Node-API prebuild and is what this repo uses.
+  better-sqlite3: 13.2.0
+  hono: 4.13.22
+  postcss: 8.5.33
+  react: 19.3.1
+  react-dom: 19.3.1
+  undici-types: 8.12.4
+
+packageExtensions:
+  "@docusaurus/theme-search-algolia@*":
+    peerDependencies:
+      postcss: ">=8"
+  "@docusaurus/preset-classic@*":
+    peerDependencies:
+      postcss: ">=8"
+
+trustPolicyExclude:
+  - '@typescript-eslint/*'

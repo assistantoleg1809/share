@@ -1,0 +1,122 @@
+{
+  "name": "nx-devkit-plugins",
+  "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "cli": {
+    "packageManager": "bun"
+  },
+  "version": 2,
+  "plugins": [
+    {
+      "plugin": "./packages/typescript-preset/src/plugin.ts",
+      "options": {
+        "biome": false
+      }
+    },
+    "./packages/prepare-for-release/src/plugin.ts",
+    "./packages/nx-cloud/src/plugin.ts",
+    "./packages/skill/src/plugin.ts",
+    {
+      "plugin": "./packages/skillspector/src/plugin.ts",
+      "options": {
+        "skillspectorBin": ".tools/skillspector-venv/bin/skillspector"
+      }
+    },
+    {
+      "plugin": "./packages/diagrams/src/plugin.ts",
+      "options": {
+        "outputDir": "{fileDir}/dist",
+        "timeout": 300000,
+        "krokiUrl": "docker"
+      }
+    },
+    "./packages/markdownlint/src/plugin.ts",
+    "./packages/sverka/src/plugin.ts",
+    "./packages/openspec/src/plugin.ts",
+    "./packages/knip/src/plugin.ts",
+    "./packages/playwright/src/plugin.ts",
+    "./packages/eslint/src/plugin.ts",
+    "./packages/commitlint/src/plugin.ts",
+    "./packages/cspell/src/plugin.ts",
+    {
+      "plugin": "@nx/oxlint",
+      "options": {
+        "targetName": "oxlint"
+      }
+    }
+  ],
+  "release": {
+    "projects": [
+      "packages/tsdown",
+      "packages/oxlint",
+      "packages/biome",
+      "packages/vitest",
+      "packages/boundaries",
+      "packages/typescript-preset",
+      "packages/docs",
+      "packages/prepare-for-release",
+      "packages/skill",
+      "packages/skillspector",
+      "packages/diagrams",
+      "packages/release",
+      "packages/nx-cloud",
+      "packages/markdownlint",
+      "packages/sverka",
+      "packages/openspec",
+      "packages/knip",
+      "packages/pkg-lint",
+      "packages/playwright",
+      "packages/eslint",
+      "packages/commitlint",
+      "packages/cspell",
+      "packages/turbo",
+      "packages/deploy",
+      "packages/drizzle",
+      "packages/ci-lint",
+      "packages/deps"
+    ],
+    "projectsRelationship": "independent",
+    "version": {
+      "conventionalCommits": {
+        "useCommitScope": false
+      },
+      "fallbackCurrentVersionResolver": "disk",
+      "generatorOptions": {
+        "packageRoot": "packages/{projectName}"
+      },
+      "git": {
+        "commit": true,
+        "commitMessage": "chore(release): publish {version}",
+        "tag": true,
+        "push": true
+      }
+    },
+    "changelog": {
+      "projectChangelogs": {
+        "createRelease": "github"
+      }
+    }
+  },
+  "namedInputs": {
+    "sharedGlobals": [
+      "{workspaceRoot}/tsconfig.base.json",
+      "{workspaceRoot}/.oxlintrc.json",
+      "{workspaceRoot}/.oxfmtrc.json"
+    ]
+  },
+  "targetDefaults": {
+    "build": {
+      "cache": true,
+      "dependsOn": ["^build"]
+    },
+    "typecheck": {
+      "cache": true
+    },
+    "lint": {
+      "cache": true
+    },
+    "test": {
+      "cache": true
+    }
+  },
+  "nxCloudId": "6af234cdc336c995c08bd03d"
+}

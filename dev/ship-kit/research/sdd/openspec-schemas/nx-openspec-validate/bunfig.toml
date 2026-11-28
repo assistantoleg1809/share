@@ -1,0 +1,3 @@
+[install]
+# minimumReleaseAge disabled per user request (supply-chain freshness gate removed).
+# minimumReleaseAge = 604800

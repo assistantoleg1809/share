@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# ./verify — the definition of done for this repo.
+# Exit 0 means done. Any non-zero exit means not done.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+# Tool versions come from uv.lock (dev dependency group); `uv run` syncs the
+# environment first, so a clean checkout needs nothing but uv on PATH.
+
+start=$(date +%s)
+fail=0
+
+stage() {
+  local name="$1"; shift
+  echo "== $name"
+  if ! "$@"; then
+    echo "!! $name FAILED"
+    fail=1
+  fi
+}
+
+# Run example.py end to end: the library driven the way the README points a
+# reader at, through the installed package rather than through the test
+# suite's fixtures.
+#
+# It used to build src/create_lob.sql into a scratch database first, and to
+# run from a scratch copy of src/ so the committed src/lob.db was never
+# touched. ADR-0003 deleted the schema, the database and the engine that read
+# them; example.py owns every file it writes (a TemporaryDirectory), so what
+# is left is the example itself.
+smoke() {
+  uv run python src/example.py > /dev/null
+}
+
+# The wheel ships `src/PyLOB/**/*.py` and nothing else, which is what
+# `openspec/config.yaml` promises a user installing from GitHub. It is true
+# today and has not always been: an earlier sdist carried the agent tooling and
+# the planning archive. Asserted as a property rather than a file list, so
+# adding a module is not a gate failure but shipping a `.db`, a test or the
+# `openspec/` tree is.
+#
+# The failure this catches is the kind no other stage can: it is invisible in
+# the working tree and lands on whoever installs the package.
+# Every ratified spec and every open change parses, and its scenarios are
+# where the format says they are. `openspec` has no quiet flag and prints a
+# line per item, so its output is held back unless it fails -- the other
+# stages are silent when they pass and this one should be too.
+#
+# It is here because the specs are the contract the acceptance suites, the
+# reference matcher and every proposal are written against, and nothing else
+# reads them: a `#### Scenario:` demoted to three hashes passes every other
+# stage in this file.
+specs() {
+  local out rc
+  out="$(uv run openspec validate --all --strict 2>&1)"
+  rc=$?
+  [ "$rc" -eq 0 ] || printf '%s\n' "$out"
+  return "$rc"
+}
+
+packaging() {
+  local out rc
+  out="$(mktemp -d)"
+  if uv build --wheel -o "$out" > /dev/null 2>&1; then
+    uv run python - "$out" <<'PY'
+import glob
+import sys
+import zipfile
+
+wheels = glob.glob(sys.argv[1] + "/*.whl")
+if len(wheels) != 1:
+    sys.exit("expected exactly one wheel, built %d" % len(wheels))
+
+names = zipfile.ZipFile(wheels[0]).namelist()
+stray = [
+    name
+    for name in names
+    if ".dist-info/" not in name
+    and not (name.startswith("PyLOB/") and name.endswith(".py"))
+]
+if stray:
+    sys.exit("the wheel ships what it should not: %s" % ", ".join(sorted(stray)))
+if "PyLOB/__init__.py" not in names:
+    sys.exit("the wheel ships no PyLOB/__init__.py, so it imports nothing")
+PY
+    rc=$?
+  else
+    echo "the wheel would not build"
+    rc=1
+  fi
+  rm -rf "$out"
+  return "$rc"
+}
+
+# === checks: do not add to this block without asking the user first ===
+# `format`, `lint`, `test` and `smoke` are the original four. `specs`,
+# `packaging`, and widening `format`/`lint` from `src` to `src tests` were
+# added on 2026-08-14 with the maintainer's approval, each because a failure
+# had been demonstrated to pass the gate as it stood. Together they cost about
+# one second.
+stage "format"    uv run ruff format --check src tests
+stage "lint"      uv run ruff check src tests
+stage "test"      uv run pytest -q tests
+stage "specs"     specs
+stage "smoke"     smoke
+stage "packaging" packaging
+# === end checks ===
+
+echo "verify: $(( $(date +%s) - start ))s"
+if [ "$fail" -ne 0 ]; then
+  echo "verify: FAILED"
+  exit 1
+fi
+echo "verify: OK"

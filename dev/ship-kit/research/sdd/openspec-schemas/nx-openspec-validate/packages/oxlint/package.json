@@ -1,0 +1,67 @@
+{
+  "name": "@nx-devkit/oxlint",
+  "version": "0.1.23",
+  "private": false,
+  "description": "Standalone Nx plugin: infers a cached lint target from .oxlintrc config files — no project.json required.",
+  "keywords": [
+    "lint",
+    "linter",
+    "monorepo",
+    "nx",
+    "nx-plugin",
+    "oxc",
+    "oxlint",
+    "typescript",
+    "zero-config"
+  ],
+  "homepage": "https://github.com/nx-devkit/nx.ts/tree/main/packages/oxlint",
+  "bugs": {
+    "url": "https://github.com/nx-devkit/nx.ts/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nx-devkit/nx.ts",
+    "directory": "packages/oxlint"
+  },
+  "files": [
+    "dist",
+    "generators.json",
+    "src/generators/init/schema.json"
+  ],
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "module": "./dist/plugin.mjs",
+  "types": "./dist/plugin.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/plugin.d.mts",
+      "default": "./dist/plugin.mjs"
+    },
+    "./package.json": "./package.json",
+    "./generators/init": {
+      "types": "./dist/generators/init/generator.d.mts",
+      "default": "./dist/generators/init/generator.mjs"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@nx/devkit": "^24.0.0",
+    "jsonc-parser": "^3.3.1"
+  },
+  "devDependencies": {
+    "@nx-devkit/internal": "0.0.0",
+    "@types/node": "^26.6.6",
+    "oxlint": "^1.0.0",
+    "tsdown": "^0.23.7",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.0"
+  },
+  "peerDependencies": {
+    "oxlint": "^1.0.0"
+  },
+  "generators": "./generators.json"
+}

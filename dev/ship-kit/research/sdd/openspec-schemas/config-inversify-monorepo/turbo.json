@@ -1,0 +1,306 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts,tsx}"],
+      "outputs": ["dist/**", "lib/**"]
+    },
+    "@inversifyjs/binding-decorators-code-examples#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": ["generated/**", "lib/**"]
+    },
+    "@inversifyjs/docs-mintlify#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["scripts/**/*.{mjs,js}", "src/**/*.{cts,mts,ts}"],
+      "outputs": ["snippets/generated/**"]
+    },
+    "@inversifyjs/react-code-runner#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{css,cts,mts,ts,tsx}", "vite.config.ts"],
+      "outputs": ["generated/**", "lib/**"]
+    },
+    "@inversifyjs/code-examples#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": ["generated/**", "lib/**"]
+    },
+    "@inversifyjs/graphql-code-examples#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": ["generated/**", "lib/**"]
+    },
+    "@inversifyjs/grpc-code-examples#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,proto,ts}"],
+      "outputs": ["generated/**", "lib/**"]
+    },
+    "@inversifyjs/http-code-examples#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": ["generated/**", "lib/**"]
+    },
+    "@inversifyjs/http-open-api-code-examples#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": ["generated/**", "lib/**"]
+    },
+    "@inversifyjs/http-opentelemetry-code-examples#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": ["generated/**", "lib/**"]
+    },
+    "@inversifyjs/config-code-examples#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": ["generated/**", "lib/**"]
+    },
+    "@inversifyjs/db-code-examples#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "prisma/**",
+        "prisma.config.ts",
+        "src/**/*.{cts,mts,ts}",
+        "tsconfig.json",
+        "tsconfig.esm.json"
+      ],
+      "outputs": ["generated/**", "lib/**", "src/generated/**"]
+    },
+    "@inversifyjs/db-code-examples#lint": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "eslint.config.{cjs,mjs,js,json}",
+        "prisma/**",
+        "prisma.config.ts",
+        "src/**/*.{cts,mts,ts}"
+      ]
+    },
+    "@inversifyjs/db-code-examples#test": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "prisma/**",
+        "prisma.config.ts",
+        "src/**/*.{cts,mts,ts}",
+        "vitest.config.mjs"
+      ],
+      "outputs": []
+    },
+    "@inversifyjs/db-code-examples#test:unit": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "prisma/**",
+        "prisma.config.ts",
+        "src/**/*.{cts,mts,ts}",
+        "vitest.config.mjs"
+      ],
+      "outputs": []
+    },
+    "@inversifyjs/db-code-examples#test:integration": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "prisma/**",
+        "prisma.config.ts",
+        "src/**/*.{cts,mts,ts}",
+        "vitest.config.mjs"
+      ],
+      "outputs": []
+    },
+    "@inversifyjs/db-code-examples#test:coverage": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "prisma/**",
+        "prisma.config.ts",
+        "src/**/*.{cts,mts,ts}",
+        "vitest.config.mjs"
+      ],
+      "outputs": ["coverage/**"]
+    },
+    "@inversifyjs/db-code-examples#test:uncommitted": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "prisma/**",
+        "prisma.config.ts",
+        "src/**/*.{cts,mts,ts}",
+        "vitest.config.mjs"
+      ],
+      "outputs": []
+    },
+    "@inversifyjs/logger-code-examples#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": ["generated/**", "lib/**"]
+    },
+    "@inversifyjs/validation-code-examples#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": ["generated/**", "lib/**"]
+    },
+    "@inversifyjs/framework-docs-site#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "blog/**",
+        "config-docs/**",
+        "db-docs/**",
+        "docs/**",
+        "graphql-docs/**",
+        "grpc-docs/**",
+        "logger-docs/**",
+        "openapi-docs/**",
+        "src/**/*.{css,cts,mts,ts,tsx}",
+        "static/**",
+        "docusaurus.config.ts",
+        "sidebars.ts",
+        "sidebarsDb.ts",
+        "sidebarsGrpc.ts",
+        "validation-docs/**",
+        "versioned_docs/**",
+        "versioned_sidebars/**"
+      ],
+      "outputs": ["build/**"]
+    },
+    "@inversifyjs/inversify-binding-decorators-docs-site#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "blog/**",
+        "docs/**",
+        "src/**/*.{css,cts,mts,ts,tsx}",
+        "static/**",
+        "docusaurus.config.ts",
+        "sidebars.ts",
+        "versioned_docs/**",
+        "versioned_sidebars/**"
+      ],
+      "outputs": ["build/**"]
+    },
+    "@inversifyjs/inversify-docs-site#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "blog/**",
+        "docs/**",
+        "i18n/**",
+        "src/**/*.{css,cts,mts,ts,tsx}",
+        "static/**",
+        "docusaurus.config.ts",
+        "sidebars.ts",
+        "versioned_docs/**",
+        "versioned_sidebars/**"
+      ],
+      "outputs": ["build/**"]
+    },
+    "@inversifyjs/inversify-mintlify-docs-site#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "docs/**",
+        "docs.json",
+        "mint.json",
+        "mdx-components.tsx",
+        "src/**/*.{css,cts,mts,ts,tsx}",
+        "static/**",
+        "versioned_docs/**",
+        "zh/**"
+      ],
+      "outputs": [".mintlify/**", "build/**"]
+    },
+    "@inversifyjs/inversify-mintlify-docs-site#format": {
+      "inputs": ["$TURBO_DEFAULT$", "prettier.config.{cjs,mjs,js,json}"],
+      "outputs": []
+    },
+    "@inversifyjs/inversify-mintlify-docs-site#lint": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "eslint.config.{cjs,mjs,js,json}",
+        "prettier.config.{cjs,mjs,js,json}"
+      ]
+    },
+    "format": {
+      "inputs": [
+        "src/**/*.{cts,mts,ts}",
+        "oxfmt.config.{mts,ts}",
+        "prettier.config.{cjs,mjs,js,json}"
+      ],
+      "outputs": ["src/**/*.{cts,mts,ts}"]
+    },
+    "@inversifyjs/foundation-vitest-config#format": {
+      "inputs": ["lib/**/*.{cjs,mjs,js}", "oxfmt.config.{mts,ts}"],
+      "outputs": ["lib/**/*.{cjs,mjs,js}"]
+    },
+    "@inversifyjs/foundation-rollup-config#format": {
+      "inputs": ["lib/**/*.{cjs,mjs,js}", "oxfmt.config.{mts,ts}"],
+      "outputs": ["lib/**/*.{cjs,mjs,js}"]
+    },
+    "@inversifyjs/inversify-binding-decorators-docs-site#format": {
+      "inputs": ["*.ts", "src/**/*.{css,ts,tsx}", "oxfmt.config.{mts,ts}"],
+      "outputs": ["*.ts", "src/**/*.{css,ts,tsx}"]
+    },
+    "@inversifyjs/inversify-docs-site#format": {
+      "inputs": ["*.ts", "src/**/*.{css,ts,tsx}", "oxfmt.config.{mts,ts}"],
+      "outputs": ["*.ts", "src/**/*.{css,ts,tsx}"]
+    },
+    "@inversifyjs/framework-docs-site#format": {
+      "inputs": ["*.ts", "src/**/*.{css,ts,tsx}", "oxfmt.config.{mts,ts}"],
+      "outputs": ["*.ts", "src/**/*.{css,ts,tsx}"]
+    },
+    "lint": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "src/**/*.{cts,mts,ts}",
+        "eslint.config.{cjs,mjs,js,json}",
+        "oxlint.config.{mts,ts}"
+      ]
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": []
+    },
+    "test:e2e": {
+      "cache": false,
+      "dependsOn": ["^build"]
+    },
+    "@inversifyjs/grpc-e2e-tests#test:e2e": {
+      "cache": false,
+      "dependsOn": ["build"]
+    },
+    "@inversifyjs/http-e2e-tests#test:e2e": {
+      "cache": false,
+      "dependsOn": ["build"]
+    },
+    "test:e2e:cjs": {
+      "cache": false,
+      "dependsOn": ["build"]
+    },
+    "test:e2e:esm": {
+      "cache": false,
+      "dependsOn": ["build"]
+    },
+    "test:integration": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": []
+    },
+    "test:coverage": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": ["coverage/**"]
+    },
+    "test:mutation": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": ["reports/**"]
+    },
+    "test:uncommitted": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": []
+    },
+    "test:unit": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "outputs": []
+    }
+  },
+  "ui": "tui"
+}

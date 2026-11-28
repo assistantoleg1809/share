@@ -1,0 +1,35 @@
+node_modules/
+dist/
+coverage/
+.nx/
+.nx-cache/
+*.tsbuildinfo
+.DS_Store
+.idea/
+.vscode/
+*.log
+.env
+.env.local
+
+# OpenSpec skill/command artifacts managed by openspec init
+.kilocode/
+.agents/*
+!.agents/backlog/
+
+# Generated symlink views into .agents/skills (source of truth: skills-lock.json)
+.claude/
+tmp/
+
+
+
+# Operational artifacts
+review_scores.csv
+
+# Compiled skill output
+/.build/
+
+# Local tool venvs (skillspector etc.)
+/.tools/
+
+# SkillSpector scan annotations (executor output)
+/annotations-*.txt

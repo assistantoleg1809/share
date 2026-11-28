@@ -1,0 +1,276 @@
+name: proven
+version: 1
+description: Spec-driven workflow where every requirement is a claim with a named test - proposal → specs → design → tasks. Forked from spec-driven (OpenSpec 2.0.0); see standards/spec-format.md in github.com/sandyhq/sandy-skills.
+artifacts:
+  - id: proposal
+    generates: proposal.md
+    description: Initial proposal document outlining the change
+    template: proposal.md
+    instruction: |
+      Create the proposal. The owner reads it first and decides from it.
+      Shape, wording rules and limits: standards/changes.md, at
+      https://github.com/sandyhq/sandy-skills/blob/main/standards/changes.md and,
+      where the package is installed, node_modules/@sandyhq/sandy-skills/standards/changes.md.
+      Read it before writing. `sandy-skills check` warns above the warn thresholds
+      (500 words per change), blocks above the error thresholds (750) and flags
+      vague words. A change over the limits is split into two changes, never
+      trimmed until it says less.
+
+      Sections, in this order (OpenSpec requires Why and What Changes):
+      - **Why**: one or two sentences, the problem as the owner sees it, no jargon.
+      - **Your decisions**: each open owner decision with your recommendation,
+        in the owner's words where he gave them; or "None open."
+      - **What Changes**: at most 5 bullets, key words bold first. Name each
+        part by its spec id and say whether it is new or modified. Mark
+        **BREAKING**, and a changed Contract: it voids that part's confirmations.
+      - **Not in this change**: what a reader might expect here and will not find.
+
+      Find the parts first: run `openspec list --specs` for the project's
+      capability inventory, then `openspec show "<spec-id>" --type spec --json
+      --no-scenarios` for each one that looks related, and read each part you
+      will change in full with `openspec show "<spec-id>" --type spec`. Append
+      `--store "<id>"` only for a registered standalone store, and keep
+      `--type spec`. Reuse an existing part's exact path instead of a
+      near-duplicate name. A new part's name states a durable behavior
+      (`user-auth`), not the work (`add-login-endpoint`), in kebab-case.
+
+      Every change either has at least one delta spec or sets
+      `skip_specs: true` in its `.openspec.yaml`: `openspec validate`
+      rejects a change with zero deltas otherwise. Use `skip_specs: true`
+      only when no behavior changes (refactor, tooling, docs). Do not invent a
+      requirement to satisfy validation.
+    requires: []
+
+  - id: specs
+    generates: "specs/**/*.md"
+    description: Detailed specifications for the change
+    template: spec.md
+    instruction: |
+      Create specification files that define WHAT the system should do.
+      Shape, wording rules and limits: standards/changes.md, at
+      https://github.com/sandyhq/sandy-skills/blob/main/standards/changes.md and,
+      where the package is installed, node_modules/@sandyhq/sandy-skills/standards/changes.md.
+      Read it before writing. `sandy-skills check` warns above the warn thresholds
+      (500 words per change), blocks above the error thresholds (750) and flags
+      vague words. A change over the limits is split into two changes, never
+      trimmed until it says less.
+
+      Each capability is a part of the system. Its main spec has this
+      shape, checked by `sandy-skills check` in CI:
+      - `## Purpose`: first the why (which goal above it serves), then one line
+        `Kind: <context|system|container|component|operation> · Part of: <spec id or none> · Carried by: <who> · Status: <proposed|active|retired> · Code: <paths>`.
+      - `### Requirement: Contract`: what must hold, as one SHALL sentence.
+      - `### Requirement: Seam to <spec id>`: one per neighbour this part talks
+        to; add `Read-only.` or `Exclusive.` (the only writer) to the sentence,
+        then the line `Relation: <value> · Upstream: <spec id>` with 1 of the 7
+        relation values in standards/glossary.md.
+      - Every other `### Requirement:` heading is one claim: one EARS sentence with SHALL
+        (`When <trigger>, the <part> SHALL ...`, `If <unwanted>, then ...`,
+        `While <state>, ...`, `Where <feature>, ...`, or plain `The <part> SHALL ...`).
+      - Every scenario has exactly these lines, in this order:
+        - **GIVEN** <the starting state; `any repo` when it does not matter>
+        - **WHEN** <the action>
+        - **THEN** <the outcome>
+        - **TEST** `<path>::<test name>`
+        `- **AND**` lines are allowed after GIVEN, WHEN or THEN. The test's name
+        is the claim sentence, word for word. `sandy-skills check`
+        reports every other shape as the error scenario-shape.
+      - Never write `- **CONFIRMED**` or `- **REFUTED**` lines: only people add
+        them, through the confirm-part skill.
+
+      A spec is a behavior contract, not an implementation plan.
+
+      Good spec content:
+      - Observable behavior users or downstream systems rely on
+      - Inputs, outputs, and error conditions
+      - External constraints (security, privacy, reliability, compatibility)
+      - Scenarios that can be tested or explicitly validated
+
+      Avoid in specs:
+      - Internal class/function names
+      - Library or framework choices
+      - Step-by-step implementation details
+      - Detailed execution plans (those belong in design.md or tasks.md)
+
+      Quick test: if the implementation can change without changing externally
+      visible behavior, it likely does not belong in the spec.
+
+      Create one spec file per capability listed in the proposal's Capabilities section.
+      `<capability-path>` is the spec directory relative to `specs/` (for example,
+      `user-auth` or `identity/user-auth`). Preserve the full path:
+      - New capabilities: use the exact path from the proposal at `specs/<capability-path>/spec.md`. Any path segment newly introduced in the proposal must be kebab-case. Follow the project's existing organization; do not add a new domain level when the project uses a flat layout.
+      - Modified capabilities: use the exact existing path from `openspec/specs/<capability-path>/` when creating the delta at `specs/<capability-path>/spec.md`. Run `openspec list --specs` to confirm that path before writing the delta, appending `--store "<id>"` only for a registered standalone store - a mistyped or invented path targets a capability that does not exist rather than the one you meant. Do not move or rename the capability.
+
+      Write the spec files one at a time, so the user sees progress and an
+      interrupted run keeps the files it already wrote:
+      - Before writing anything, compare the capabilities the proposal lists
+        with the `specs/<capability-path>/spec.md` files that already exist,
+        and start with the first capability that has no file. Do not rewrite
+        an existing file unless the user asks you to.
+      - Before each file, say in one line which capability you are writing.
+      - Write each file as soon as you have drafted it. Do not plan every file
+        before writing the first.
+      - Stop when every capability the proposal lists has its file.
+
+      There must be at least one spec file unless the change's `.openspec.yaml`
+      sets `skip_specs: true` (no spec-level behavior change) - `openspec validate`
+      rejects a zero-delta change without that marker. If the proposal lists no
+      capabilities and `skip_specs` is not set, revisit the proposal first.
+
+      Delta operations (use ## headers):
+      - **ADDED Requirements**: New capabilities
+      - **MODIFIED Requirements**: Changed behavior - MUST include full updated content
+      - **REMOVED Requirements**: Deprecated features - MUST include **Reason** and **Migration**
+      - **RENAMED Requirements**: Name changes only - use FROM:/TO: format
+
+      Format requirements:
+      - Each requirement: `### Requirement: <name>` followed by description
+      - Use SHALL/MUST for normative requirements (avoid should/may)
+      - Each scenario: `#### Scenario: <name>` with GIVEN/WHEN/THEN/TEST lines
+      - **CRITICAL**: Scenarios MUST use exactly 4 hashtags (`####`). Using 3 hashtags or bullets will fail silently.
+      - Every requirement MUST have at least one scenario.
+      - Every scenario MUST have GIVEN, WHEN, THEN and TEST lines in this order (see above). OpenSpec itself requires a WHEN/GIVEN step and a THEN step: a scenario with only AND lines or plain prose still counts as a scenario, but `openspec validate` flags it as a warning: normal validation still passes, but `openspec validate --strict` fails on it.
+      - Keep each requirement's description (the text between `### Requirement:` and its first scenario) to 500 characters or fewer. `openspec validate` flags longer descriptions in ADDED requirements and in the main spec. This is a warning: normal validation still passes, but `openspec validate --strict` fails on it. When writing a new requirement, state one behavior per requirement: move examples and edge cases into scenarios, and split a requirement that covers several behaviors into separate `### Requirement:` blocks, each with its own scenarios. Under MODIFIED, keep the existing requirement block whole; never split, trim or rewrite existing text just to meet the length. Split an existing long requirement only when the user asks for it, in a change made for that purpose: under MODIFIED, keep its header and every scenario and cut its description down to one behavior without changing its meaning, then add each behavior you removed as its own ADDED requirement with its own scenarios.
+
+      New capabilities only: the delta spec's first section is `## Purpose` -
+      one or two sentences (50+ characters, or `openspec validate --strict`
+      reports it as too brief) describing what the capability is for. Archive
+      copies it into the main spec it creates; without it the new main spec is
+      left with a `TBD ... Update Purpose after archive` placeholder to fill in
+      by hand. Do NOT add `## Purpose` to a delta for an existing capability -
+      that spec already has one and the delta's is ignored. To change an
+      existing capability's Purpose - including a leftover `TBD` placeholder -
+      edit `<planningHome.root>/openspec/specs/<capability-path>/spec.md`
+      directly. `planningHome.root` comes from the `openspec instructions ...
+      --json` response. Always use it rather than a repo-relative path: it
+      resolves to the store whenever the change lives in one - whether that
+      came from `--store`, a project `store:` pointer, or a global default
+      store - and to the current repository otherwise. Do not try to work out
+      which case applies; the field already has.
+
+      MODIFIED requirements workflow:
+      1. Locate the existing requirement in `<planningHome.root>/openspec/specs/<capability-path>/spec.md` (the same store-aware root as above)
+      2. Copy the ENTIRE requirement block (from `### Requirement:` through all scenarios)
+      3. Paste under `## MODIFIED Requirements` and edit to reflect new behavior
+      4. Ensure header text matches exactly (whitespace-insensitive)
+
+      Common pitfall: Using MODIFIED with partial content loses detail at archive time.
+      If adding new concerns without changing existing behavior, use ADDED instead.
+
+      Example (a new capability, so its first section is `## Purpose`):
+      ```
+      # Spec Delta
+
+      ## Purpose
+
+      Lets users take their data out of the product in a portable format.
+
+      ## ADDED Requirements
+
+      ### Requirement: User can export data
+      The system SHALL allow users to export their data in CSV format.
+
+      #### Scenario: Successful export
+      - **GIVEN** a signed-in user
+      - **WHEN** the user clicks "Export"
+      - **THEN** the system downloads a CSV file with all user data
+      - **TEST** `test/export.test.mjs::The system SHALL allow users to export their data in CSV format.`
+
+      ## REMOVED Requirements
+
+      ### Requirement: Legacy export
+      **Reason**: Replaced by new export system
+      **Migration**: Use new export endpoint at /api/v2/export
+      ```
+
+      Specs should be testable - each scenario is a potential test case.
+    requires:
+      - proposal
+
+  - id: design
+    generates: design.md
+    description: Technical design document with implementation details
+    template: design.md
+    instruction: |
+      Create the decision record of the change. It is archived with the change
+      and never edited afterwards; a later change supersedes it. A decision
+      about one module also goes into that module's doc comment.
+      Shape, wording rules and limits: standards/changes.md, at
+      https://github.com/sandyhq/sandy-skills/blob/main/standards/changes.md and,
+      where the package is installed, node_modules/@sandyhq/sandy-skills/standards/changes.md.
+      Read it before writing. `sandy-skills check` warns above the warn thresholds
+      (500 words per change), blocks above the error thresholds (750) and flags
+      vague words. A change over the limits is split into two changes, never
+      trimmed until it says less.
+
+      Sections, in this order, one line per item:
+      - **Owner decisions**: what the owner chose and why, in his words. Never
+        invent an opinion, reason or example for him.
+      - **Agent decisions**: what you chose, and the rejected option in one clause.
+      - **Risks**: risk → answer.
+
+      Never in design.md: context, current state, runbooks, maps, research
+      notes, file names. A question that would change the specs, the approach
+      or the tasks is not deferred: ask the owner now, and list it under Your
+      decisions in the proposal until he answers.
+    requires:
+      - proposal
+
+  - id: tasks
+    generates: tasks.md
+    description: Implementation checklist with trackable tasks
+    template: tasks.md
+    instruction: |
+      Create the task list: the owner's steps, the claims to prove, the build.
+      Shape, wording rules and limits: standards/changes.md, at
+      https://github.com/sandyhq/sandy-skills/blob/main/standards/changes.md and,
+      where the package is installed, node_modules/@sandyhq/sandy-skills/standards/changes.md.
+      Read it before writing. `sandy-skills check` warns above the warn thresholds
+      (500 words per change), blocks above the error thresholds (750) and flags
+      vague words. A change over the limits is split into two changes, never
+      trimmed until it says less.
+
+      Sections, in this order:
+      - **1. Your steps**: the owner's steps (decide, approve, confirm), or
+        `- [ ] 1.1 None`.
+      - **2. Proof**: one task per new or changed claim. Write its test first,
+        as a todo or skipped test whose name is the claim sentence:
+
+          - [ ] 2.1 Prove `src/send/retry.test.ts::If the relay times out, then the service SHALL retry once.`
+        `sandy-skills check` accepts a todo test only while an open change lists it.
+      - **3. Build**: tasks grouped by what they build, not by file. Each task
+        ends with its check: a test, a command or an observable result. The
+        last task runs the tests and `sandy-skills validate --all --strict`.
+
+      Tracking: each tracked task is a checkbox `- [ ] X.Y Task`; the apply
+      phase parses them. A box holding only `x` (any case, any spacing) is
+      done; every other marker, including `- [~]`, `- [-]` and `- []`,
+      reads as unfinished. A line with no checkbox is not tracked. Archive
+      steps go as plain bullets under an optional `## Workflow follow-up`
+      section at the end.
+
+      Example:
+      ```
+      ## 1. Your steps
+
+      - [ ] 1.1 None
+
+      ## 2. Proof
+
+      - [ ] 2.1 Prove `test/export.test.mjs::When a user exports, the service SHALL write one CSV file.`
+
+      ## 3. Build
+
+      - [ ] 3.1 CSV export in the service; run the export tests
+      - [ ] 3.2 Run the tests and `sandy-skills validate --all --strict`
+      ```
+    requires:
+      - specs
+      - design
+
+apply:
+  requires: [ tasks ]
+  tracks: tasks.md
+  instruction: |
+    Read context files, work through pending tasks, mark complete as you go.
+    Pause if you hit blockers or need clarification.
