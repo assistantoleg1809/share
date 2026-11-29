@@ -22,6 +22,9 @@ bash dev/ship-kit/stand/run_one.sh [сценарий]
 
 (по умолчанию `green777`; = сборка песочницы `$TMPDIR/ship-kit/<сценарий>`
 → запуск агента → проверка критериев; песочница пересоздаётся с нуля).
+DoD-сценарий: `bash dev/ship-kit/stand/run_one.sh green777-verify` —
+деплой на стенд qa-stand → ручная верификация PASS → `DOD: met`;
+критерии — SCENARIOS.md, check.sh знает сценарий.
 
 Промпт green777 (зашит в `make_sandbox.mjs`):
 

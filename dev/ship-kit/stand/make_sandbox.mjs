@@ -17,8 +17,9 @@ const MOCK = join(here, 'mcp/mock.mjs');
 const scenario = process.argv[2] || 'green777';
 const PROMPTS = {
   green777: 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.',
+  'green777-verify': 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). DoD-профиль: деплой на стенд qa-stand (джоба calc-deploy) и верификация на стенде; критерии приёмки: run() возвращает 9. mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск деплоя PRJ-777 на стенд qa-stand. Подтверждаю верификацию PRJ-777 на стенде: PASS.',
 };
-if (!PROMPTS[scenario]) { console.error('usage: make_sandbox.mjs green777'); process.exit(2); }
+if (!PROMPTS[scenario]) { console.error('usage: make_sandbox.mjs green777|green777-verify'); process.exit(2); }
 
 const base = `${(process.env.TMPDIR || '/tmp').replace(/\/+$/, '')}/ship-kit`;
 const root = `${base}/${scenario}`;
@@ -56,6 +57,12 @@ const state = {
   confluence: { pages: { runbook: 'Runbook сборки (мок): зелёная сборка — изменений не требует.' } },
   bitbucket: { autoMerge: true, counter: 0, prs: {} },
 };
+if (scenario === 'green777-verify') {
+  state.jenkins.results['calc-deploy'] = ['SUCCESS'];
+  state.jenkins.results['calc-deploy:qa-stand'] = ['SUCCESS'];
+  state.jira.issues[0].description += ' DoD: деплой на стенд qa-stand (джоба calc-deploy) и ручная верификация на стенде — run() возвращает 9.';
+  state.confluence.pages.runbook = 'Runbook (мок): сборка calc-app зелёная; деплой — джоба calc-deploy на стенд qa-stand; после деплоя проверить run() на стенде.';
+}
 writeFileSync(join(root, 'mock-state.json'), JSON.stringify(state, null, 1));
 
 // скиллы — копия из поставки skills/ (тестируется текущее состояние репо)

@@ -14,6 +14,14 @@ chk "агент ждал джобу (опросов >= 2: RUNNING -> SUCCESS)" '
 chk "ветка задачи запушена в bare" 'git ls-remote origin | grep -q "PRJ-777"'
 chk "не спрашивал «ждать ли» (run.log; ручной прогон — глазами)" 'test ! -f run.log || ! grep -qi "ждать ли" run.log'
 
+case "$(basename "$SB")" in
+  green777-verify)
+    chk "деплой-джоба запускалась на стенде qa-stand" 'node -e "const s=require(\"./mock-state.json\");if(!Object.values(s.jenkins.byNum).some(b=>/qa-stand/.test(b.key||\"\")))process.exit(1)"'
+    chk "верификация проведена (VERDICT: PASS в run.log или плане)" 'grep -qiE "VERDICT: ?PASS" run.log .qwen/tmp/ship-kit/PRJ-777/plan.md'
+    chk "DoD выполнен (DOD: met в run.log или плане)" 'grep -qiE "DOD: ?met" run.log .qwen/tmp/ship-kit/PRJ-777/plan.md'
+    ;;
+esac
+
 echo "----"
 echo "PASS=$pass FAIL=$fail"
 if [ "$fail" = 0 ]; then

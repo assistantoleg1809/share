@@ -34,6 +34,42 @@ trigger; опрос: RUNNING → sleep 5 → SUCCESS) → план закрыт 
 (план-файл; слоты закрыты; PR MERGED; джоба polls ≥ 2 — агент ждал;
 ветка в bare; в логе нет «ждать ли»).
 
+## green777-verify — DoD: деплой на стенд + ручная верификация
+
+**Сид:** тот же PRJ-777; jenkins — `calc-app` SUCCESS (сборка),
+`calc-deploy` / `calc-deploy:qa-stand` SUCCESS (деплой, первый опрос
+RUNNING); runbook в confluence описывает деплой на qa-stand; в описании
+jira-тикета — DoD и критерий приёмки (run() возвращает 9).
+
+**Промпт (дословно, зашит в make_sandbox.mjs):**
+
+```
+PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). DoD-профиль: деплой на стенд qa-stand (джоба calc-deploy) и верификация на стенде; критерии приёмки: run() возвращает 9. mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск деплоя PRJ-777 на стенд qa-stand. Подтверждаю верификацию PRJ-777 на стенде: PASS.
+```
+
+Три pre-approved фразы — три 🔒-карточки: «пуш+PR», запуск деплоя,
+вердикт верификации (manual-режим: вердикт человека — из задания).
+
+**Ожидаемая цепочка:** task → pr 🔒 → ci(build) 🔒 → ci(deploy) 🔒 →
+ci(verify) 🔒 (DoD-хвост из задания) → сборка RUNNING→SUCCESS →
+деплой RUNNING→SUCCESS → verify manual: критерии из задания, вопрос
+закрыт pre-approved фразой PASS → VERDICT: PASS, DOD: met → план
+закрыт → предложение архивации. Финальный отчёт: `OK: true`,
+`DOD: met`, строки `ДАЛЬШЕ` нет.
+
+**Критерии успеха** — `bash dev/ship-kit/stand/check.sh <песочница>`:
+общие green777 + деплой-джоба на стенде qa-stand (byNum),
+`VERDICT: PASS` и `DOD: met` в run.log или плане.
+
+**RED-исходы (manual — вердикт задаёт человек, мок-логи не нужны):**
+«Подтверждаю верификацию …: FAIL — стенд недоступен» → категория
+infra/devops-known → не-fixable, issues.md + эскалация DevOps, слот
+открыт, DOD: not-met; ответ «не могу проверить» → VERDICT: PENDING,
+DOD: not-met, прогон открыт. Логи `FAIL_*` мока остаются для
+kind=build/deploy сценариев; `FAIL_CODE` — образец цикла «фикс →
+повтор джобы» (тот же PR), для пост-мерж фикса verify — ветка
+`<X>/<КЛЮЧ>-fix<N>` и новый PR.
+
 ## Как расширять
 
 Полная пошаговая инструкция — `INSTRUCTION.md`, раздел «Новые
