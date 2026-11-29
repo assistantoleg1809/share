@@ -1,0 +1,34 @@
+# Tasks: stand-verify
+
+## 1. Командный файл верификации
+
+- [ ] 1.1 Создать `skills/ship-kit-ci/verify.md`: категории провала (code / config / infra / devops-known / test-gap / flaky), протокол диагностики (MCP tracker — открытые тикеты, docs — runbook стенда), эскалация и fixHint по образцу deploy.md; manual — режим по умолчанию. Verify: файл существует; категории совпадают дословно с design.md D6
+- [ ] 1.2 Проверить, что `verify.md` не упоминает имён инструментов целевых проектов. Verify: grep по списку имён — 0 совпадений
+
+## 2. Слот ci
+
+- [ ] 2.1 `skills/ship-kit-ci/SKILL.md`: kind build/deploy/verify; карточка запуска kind=verify; режимы manual|smoke и выбор каскадом (дефолт manual); ручной QA-вопрос закрытыми опциями (PASS / FAIL / не могу проверить) с дословной записью в журнал; привязка вердикта к деплою и staleness; «skipped — записанный skip, не вердикт». Verify: grep находит `kind (build/deploy/verify)`, `manual`, `VERDICT`
+- [ ] 2.2 `skills/ship-kit-ci/SKILL.md`: отчётный блок kind=verify (KIND/JOB/STAND/DEPLOY/MODE/VERDICT/DOD/CATEGORY/FIXABLE/RELATED/CONFIDENCE/HANDOFF/ДАЛЬШЕ) с семантикой PASS/PENDING/SKIPPED. Verify: каждый ключ — ровно один раз, по одному на строку
+- [ ] 2.3 `skills/ship-kit-ci/SKILL.md` «Завершение фазы»: FAIL → диагностика и HANDOFF (пост-мерж фикс — новая ветка fix<N>, новый PR); PENDING → слот открыт, ДАЛЬШЕ; PASS → слот зелёный. Verify: три исхода присутствуют текстом
+- [ ] 2.4 `skills/ship-kit-ci/reference.md`: слоты ci×kind в плане, DoD-хвост, правило закрытия плана с DOD, запись вердикта в журнал (дата+время+событие). Verify: grep находит `DOD` и `ci(verify)`
+
+## 3. Слот task
+
+- [ ] 3.1 `skills/ship-kit-task/SKILL.md`: построение хвоста плана из DoD-профиля конвенции (порядок build → deploy → verify); пост-мерж фикс-цикл (ветка fix<N>). Verify: grep находит `ci(verify)` и `fix`
+- [ ] 3.2 `skills/ship-kit-task/SKILL.md`: финальный отчёт со строкой `DOD: met | not-met | —`; предложение архивации только при met или записанном отказе. Verify: grep находит `DOD:`
+- [ ] 3.3 Проверить, что `skills/ship-kit-pr/SKILL.md` остался неизменным и не противоречит хвосту (HANDOFF «ci (после MERGED)» верен). Verify: git diff по файлу пуст
+
+## 4. Доки и версия
+
+- [ ] 4.1 `dev/ship-kit/docs/ship-kit.md`: п.5 — verify и отчётный блок; чек-лист адаптации — DoD-профиль конвенции (образец ключей: dod: deploy+verify, stand, verify.mode, verify.acceptance) + образец секции «критерии приёмки на стенде» (критерий → чем проверяется → ожидаемый маркер). Verify: оба блока присутствуют
+- [ ] 4.2 `dev/ship-kit/upgrade.md`: новый раздел с бампом версии и рецептами «до → после» для плана прогона и финального отчёта. Verify: минимум один рецепт «до → после»
+
+## 5. Стенд
+
+- [ ] 5.1 Сценарий green777-verify: deploy SUCCESS → ручной PASS (pre-approved фразы, poll=5) → VERDICT: PASS → DOD: met; RED-исходы мока: SMOKE_INFRA (эскалация) и PENDING-исход (не могу проверить). Verify: сценарий и исходы описаны в SCENARIOS.md, мок поддерживает красные ответы
+- [ ] 5.2 Прогон green777-verify глазами/headless на glm-5.3-flash — зелёный. Verify: журнал прогона в e2e/e2e-run.md
+
+## 6. Валидация и доставка
+
+- [ ] 6.1 `openspec validate stand-verify --strict` — exit 0. Verify: вывод команды
+- [ ] 6.2 Доставка change'а по контуру репо: план прогона, рабочая ветка, карточки, PR; после MERGED — архивация. Verify: PR merged, change в archive
