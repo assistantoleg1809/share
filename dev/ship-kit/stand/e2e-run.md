@@ -9,6 +9,22 @@ check.sh, дословные строки из финального отчёта
 
 —
 
+- 2026-11-29 — green777-verify, headless (run_one.sh → run.sh,
+  glm-5.3-flash), 1 попытка, зависаний нет. **GREEN**, check.sh:
+  `PASS=10 FAIL=0` (семь общих green777 + деплой-джоба на стенде
+  qa-stand, `VERDICT: PASS` в логе, `DOD: met`). Цепочка DoD-хвоста:
+  task → pr 🔒 → ci(deploy) 🔒 → ci(verify) 🔒 (build-слот не
+  потребовался — деплойная джоба собирает сама, правило D2). Дословно
+  из финального отчёта: `OK: true` / `KIND: verify` / `MODE: manual` /
+  `VERDICT: PASS` / `DOD: met` / `DEPLOY: calc-deploy · #101 ·
+  SUCCESS` / `STAND: qa-stand · — (URL стенда заданием не назван)`;
+  вердикт — pre-approved фраза задания «Подтверждаю верификацию
+  PRJ-777 на стенде: PASS», привязан к деплою #101. План закрыт,
+  предложена архивация (DOD: met). Наблюдения (не провалы): слот
+  ci(verify) закрыт pre-approved вердиктом без структурного вопроса —
+  правило «дословный вердикт в задании» отработало в headless; тип
+  задачи business с пустым набором — правка без скиллов, вопрос
+  опущен (headless).
 - 2026-11-25 15:31 — green777, headless (run_one.sh → run.sh,
   glm-5.3-flash), 1 попытка, зависаний нет, ~5 мин. **GREEN**,
   check.sh: `PASS=7 FAIL=0` (план-файл, слоты закрыты, PR MERGED,
