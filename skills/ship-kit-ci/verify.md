@@ -7,8 +7,8 @@ manual; провал классифицируй и разводи по исхо�
 
 ## Категории
 
-`code` · `config` · `infra` · `devops-known` · `test-gap` · `flaky` ·
-`other`
+`code` · `config` · `infra` · `devops-known` · `test-gap` ·
+`dependency` · `flaky` · `other`
 
 ## Протокол диагностики (FAIL)
 

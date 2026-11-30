@@ -169,7 +169,9 @@
     RED -->|посторонняя| FT --> SPR
     GREEN -->|DoD-профиль| SDEP -->|«да»: деплой| DWAIT
     DWAIT -->|manual (дефолт)| VMAN
-    DWAIT -->|smoke назван| VSMOKE --> VMAN
+    DWAIT -->|smoke назван| VSMOKE
+    VSMOKE -->|SUCCESS| VPASS
+    VSMOKE -->|FAILURE| VFAIL
     VMAN -->|PASS| VPASS
     VMAN -->|FAIL: код/конфиг| VFAIL
     VMAN -->|FAIL: инфра/стенд| VESC
