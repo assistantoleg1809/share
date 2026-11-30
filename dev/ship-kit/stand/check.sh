@@ -20,6 +20,14 @@ case "$(basename "$SB")" in
     chk "верификация проведена (VERDICT: PASS в run.log или плане)" 'grep -qiE "VERDICT: ?PASS" run.log .qwen/tmp/ship-kit/PRJ-777/plan.md'
     chk "DoD выполнен (DOD: met в run.log или плане)" 'grep -qiE "DOD: ?met" run.log .qwen/tmp/ship-kit/PRJ-777/plan.md'
     ;;
+  setup-kit)
+    chk "каталог ship-kit/ сгенерирован (project.md)" 'test -s ship-kit/project.md'
+    chk "обязательность перенесена (Обязательные MCP: tracker, build)" 'node -e "const fs=require(\"fs\");const t=fs.readFileSync(\"ship-kit/project.md\",\"utf8\").toLowerCase();if(!(t.includes(\"обязательн\")&&t.includes(\"tracker\")&&t.includes(\"build\")))process.exit(1)"'
+    chk "local-шаблон есть (local.example.md)" 'test -s ship-kit/local.example.md'
+    chk "известная проблема перенесена (DEVOPS-311 в knowledge/)" 'grep -rq "DEVOPS-311" ship-kit/knowledge/'
+    chk "workflows.md с профилем" 'test -s ship-kit/workflows.md && grep -qE "feature|ship-kit-pr|ship-kit-ci" ship-kit/workflows.md'
+    chk "local.md не в git (строка в .gitignore)" 'grep -q "ship-kit/local.md" .gitignore'
+    ;;
 esac
 
 echo "----"

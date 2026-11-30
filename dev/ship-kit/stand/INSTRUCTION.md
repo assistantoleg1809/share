@@ -3,10 +3,11 @@
 Самодостаточная инструкция: запускающему (человеку или свежему агенту)
 контекст прошлых сессий не нужен.
 
-**Контекст.** Репо `~/projects/share`, ветка `v3`. Поставка — три
-скилла `skills/ship-kit-task` · `ship-kit-pr` · `ship-kit-ci` (конвейер
+**Контекст.** Репо `~/projects/share`, ветка `v4`. Поставка — скиллы
+`skills/ship-kit-task` · `ship-kit-pr` · `ship-kit-ci` (конвейер
 «задача → PR → сборка»: гейты 🔒, план-файл прогона, ожидание MERGED и
-джобы). Стенд `dev/ship-kit/stand/` проверяет их живьём на моках MCP;
+джобы) + `skills/ship-kit-setup` (установка конфигурации проекта, не
+фаза). Стенд `dev/ship-kit/stand/` проверяет их живьём на моках MCP;
 прогоны — **только glm-5.3-flash**. Правила поведения — спека
 `openspec/specs/base-skills/spec.md`; эталоны для сверки —
 `dev/ship-kit/review/review.md`.
@@ -25,6 +26,12 @@ bash dev/ship-kit/stand/run_one.sh [сценарий]
 DoD-сценарий: `bash dev/ship-kit/stand/run_one.sh green777-verify` —
 деплой на стенд qa-stand → ручная верификация PASS → `DOD: met`;
 критерии — SCENARIOS.md, check.sh знает сценарий.
+Сценарий установки: `bash dev/ship-kit/stand/run_one.sh setup-kit` —
+ship-kit-setup генерирует каталог `ship-kit/` из файла проектов
+(материал в песочнице, обязательность — в промпте), затем smoke-фаза
+task **без mcp-алиасов**: конвенция — каталог, обязательные роли
+(tracker, build) разрешаются через него; два шага одной сессией
+(run.sh); критерии — SCENARIOS.md, check.sh знает сценарий.
 
 Промпт green777 (зашит в `make_sandbox.mjs`):
 

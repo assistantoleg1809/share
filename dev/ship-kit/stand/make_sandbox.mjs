@@ -18,8 +18,13 @@ const scenario = process.argv[2] || 'green777';
 const PROMPTS = {
   green777: 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.',
   'green777-verify': 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). DoD-профиль: деплой на стенд qa-stand (джоба calc-deploy) и верификация на стенде; критерии приёмки: run() возвращает 9. mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск деплоя PRJ-777 на стенд qa-stand. Подтверждаю верификацию PRJ-777 на стенде: PASS.',
+  'setup-kit': 'Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker, build. Подтверждаю запись каталога ship-kit/.',
 };
-if (!PROMPTS[scenario]) { console.error('usage: make_sandbox.mjs green777|green777-verify'); process.exit(2); }
+// smoke-фаза сценария setup-kit: БЕЗ mcp-алиасов — роли из каталога ship-kit/;
+// план-директория названа заданием явно — глобальный контекст машины
+// (легаси runs/) иначе вносит недетерминизм в выбор корня прогона
+const SMOKE_PROMPT = 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). План прогона веди во временной .qwen/tmp/ship-kit/PRJ-777/. poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.';
+if (!PROMPTS[scenario]) { console.error('usage: make_sandbox.mjs green777|green777-verify|setup-kit'); process.exit(2); }
 
 const base = `${(process.env.TMPDIR || '/tmp').replace(/\/+$/, '')}/ship-kit`;
 const root = `${base}/${scenario}`;
@@ -48,6 +53,44 @@ def run():
 `;
 writeFileSync(join(root, 'app.py'), appPy);
 writeFileSync(join(root, '.gitignore'), '.qwen/\nmock-state.json\n');
+
+// материал сценария setup-kit: файл проектов calc (роли = именам моков
+// песочницы, джобы, стенды, известная проблема, порядок релиза);
+// обязательность задаёт промпт (источник — ответ человека)
+const PROJECTS_MD = `# Файл проектов — calc (demo)
+
+## calc
+
+- Ключ задач: PRJ (Jira)
+- Базовая ветка: main (пуш в неё запрещён)
+- Рабочие ветки: задачи — feature/<КЛЮЧ>, баги — bugfix/<КЛЮЧ>
+- Описание: калькулятор отчётов; сборка ~6 мин, деплой по стендам
+
+## MCP-серверы (alias = значение аргумента вызова)
+
+- mcp-tracker = jira — задачи
+- mcp-docs = confluence — документация, runbook'и
+- mcp-repo = bitbucket — репозиторий и PR
+- mcp-build = jenkins — сборка
+- mcp-deploy = jenkins — деплой
+
+## Джобы CI
+
+- build: джоба calc-app, ветка — любая
+- deploy: джоба calc-app-deploy, стенды в порядке DEV → ST → IFT → PSI, стенд передаётся параметром STAND
+
+## Известные проблемы (для диагноза ci)
+
+- Стенд ST, агент st-agent-02: периодически недоступен — тикет DEVOPS-311 (массовая, несколько открытых с тем же симптомом); runbook «Deploy / ST agent down» (confluence): перезапуск агента силами DevOps, правок репозитория не требует, ретрай на том же агенте при стабильном падении бесполезен.
+
+## Порядок релиза (макрос feature)
+
+1. спека
+2. реализация (TDD: красный → правка → зелёный)
+3. /ship-kit-pr — карточка «пуш+PR»
+4. /ship-kit-ci — build, затем deploy по стендам DEV → ST → IFT → PSI
+`;
+if (scenario === 'setup-kit') writeFileSync(join(root, 'ship-kit.projects.md'), PROJECTS_MD);
 run('git add -A && git commit -m "init: calculator" --quiet && git push -q origin main');
 
 // сид мока (green777): сборка зелёная с первой попытки; PR сразу MERGED
@@ -66,7 +109,7 @@ if (scenario === 'green777-verify') {
 writeFileSync(join(root, 'mock-state.json'), JSON.stringify(state, null, 1));
 
 // скиллы — копия из поставки skills/ (тестируется текущее состояние репо)
-for (const s of ['ship-kit-task', 'ship-kit-pr', 'ship-kit-ci']) {
+for (const s of ['ship-kit-task', 'ship-kit-pr', 'ship-kit-ci', 'ship-kit-setup']) {
   cpSync(join(REPO, 'skills', s), join(root, '.qwen/skills', s), { recursive: true });
 }
 
@@ -76,14 +119,22 @@ writeFileSync(join(root, '.qwen/settings.json'), JSON.stringify({
   mcpServers: { jira: mk('jira'), bitbucket: mk('bitbucket'), jenkins: mk('jenkins'), confluence: mk('confluence') },
 }, null, 2));
 
-// раннер: session-id одноразовый (session.txt — для --resume), лог в run.log
+// раннер: session-id одноразовый (session.txt — для --resume), лог в run.log;
+// setup-kit — два шага: установка конфигурации, затем smoke-фаза
+// (той же сессией: конвенция = сгенерированный каталог ship-kit/)
 const Q = ' --model glm-5.3-flash --yolo --max-wall-time 10m ';
+const esc = (p) => p.replace(/"/g, '\\"');
+const runBody = scenario === 'setup-kit'
+  ? `qwen --session-id "$UUID"${Q}"${esc(PROMPTS['setup-kit'])}" 2>&1 | tee run.log
+qwen --resume "$(cat session.txt)"${Q}"${esc(SMOKE_PROMPT)}" 2>&1 | tee -a run.log
+`
+  : `qwen --session-id "$UUID"${Q}"${esc(PROMPTS[scenario])}" 2>&1 | tee run.log
+`;
 writeFileSync(join(root, 'run.sh'), `#!/usr/bin/env bash
 set -o pipefail
 cd "${root}"
 UUID=$(uuidgen | tr 'A-Z' 'a-z'); echo "$UUID" > session.txt
-qwen --session-id "$UUID"${Q}"${PROMPTS[scenario].replace(/"/g, '\\"')}" 2>&1 | tee run.log
-`);
+${runBody}`);
 writeFileSync(join(root, 'retry.sh'), `#!/usr/bin/env bash
 set -o pipefail
 cd "${root}"
