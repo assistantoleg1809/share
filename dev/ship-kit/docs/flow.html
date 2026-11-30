@@ -16,13 +16,16 @@
   .lg.human{background:#e8f2ff;border-color:#3b82f6;color:#1d4ed8}
   .lg.gate{background:#fff7e6;border-color:#f59e0b;color:#b45309}
   .lg.auto{background:#edfaf0;border-color:#22c55e;color:#15803d}
+  .lg.new{background:#fef2f2;border-color:#ef4444;color:#b91c1c}
   .step{border:2px solid #e2e8f0;border-radius:14px;padding:14px 16px;margin:0 0 14px}
   .step .num{display:inline-block;font-size:12.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#64748b;margin-bottom:8px}
+  .step .num .mark{color:#b91c1c}
   .row{display:flex;gap:12px;flex-wrap:wrap;align-items:stretch}
   .card{flex:1 1 220px;border-radius:10px;padding:10px 14px;border:2px solid}
   .card.human{background:#e8f2ff;border-color:#3b82f6}
   .card.gate{background:#fff7e6;border-color:#f59e0b}
   .card.auto{background:#edfaf0;border-color:#22c55e}
+  .card.new{background:#fef2f2;border-color:#ef4444}
   .card b{display:block;font-size:16px;margin-bottom:2px}
   .card span{display:block;font-size:13.5px;color:#475569}
   .card.wide{flex:1 1 100%}
@@ -32,10 +35,13 @@
   .chip{padding:5px 12px;border-radius:999px;border:2px solid;font-weight:700;font-size:14.5px;background:#fff}
   .chip.g{border-color:#22c55e;color:#15803d}
   .chip.a{border-color:#f59e0b;color:#b45309;background:#fff7e6}
+  .chip.r{border-color:#ef4444;color:#b91c1c;background:#fef2f2}
   .ca{color:#94a3b8;font-size:18px;font-weight:700}
   .cap{text-align:center;font-size:13px;color:#64748b;margin-top:4px}
+  .cap .mark{color:#b91c1c;font-weight:700}
   .note{background:#f8fafc;border:2px dashed #94a3b8;border-radius:12px;padding:10px 16px;margin-top:4px;font-size:14.5px}
   .note code{background:#e2e8f0;border-radius:6px;padding:2px 6px;font-size:14px}
+  .note .mark{color:#b91c1c;font-weight:700}
   details{margin-top:20px;background:#f8fafc;border-radius:12px;padding:10px 16px}
   summary{cursor:pointer;font-weight:700;color:#334155}
   pre{overflow-x:auto;background:#0f172a;color:#e2e8f0;border-radius:10px;padding:14px;font-size:13px;line-height:1.45}
@@ -45,12 +51,13 @@
 <body>
 <div class="wrap">
   <h1>ship-kit — прогон одним взглядом</h1>
-  <p class="sub">человек печатает два текста · всё необратимое — через 🔒-карточку · остальное идёт само</p>
+  <p class="sub">v3.1.0 · человек печатает два текста · всё необратимое — через 🔒-карточку · остальное идёт само · <b style="color:#b91c1c">✏ красное — добавлено change'ом stand-verify</b></p>
 
   <div class="legend">
     <span class="lg human">печатает человек</span>
     <span class="lg gate">🔒 подтверждение</span>
     <span class="lg auto">идёт само</span>
+    <span class="lg new">✏ новое в 3.1.0 — верификация на стенде</span>
   </div>
 
   <div class="step">
@@ -71,7 +78,14 @@
       <span class="chip a">pr 🔒</span><span class="ca">→</span>
       <span class="chip a">ci 🔒</span>
     </div>
-    <div class="cap">слоты называет план · pr может стоять после любого · ci — обычно хвост · после слота spec — ревью спеки</div>
+    <div class="chain">
+      <span class="chip g">task</span><span class="ca">→</span>
+      <span class="chip a">pr 🔒</span><span class="ca">→</span>
+      <span class="chip r">ci(build) 🔒</span><span class="ca">→</span>
+      <span class="chip r">ci(deploy) 🔒</span><span class="ca">→</span>
+      <span class="chip r">ci(verify) 🔒</span>
+    </div>
+    <div class="cap"><span class="mark">✏1</span> DoD-профиль конвенции («решено = деплой на стенд + проверка на стенде») строит хвост build → deploy → verify; деплойная джоба собирает сама — build-слот необязателен. Без профиля — верхняя цепочка, как раньше · после слота spec — ревью спеки</div>
   </div>
 
   <div class="step">
@@ -89,15 +103,22 @@
   </div>
 
   <div class="step">
-    <span class="num">4 · слот ci — сборка/деплой</span>
+    <span class="num">4 · слот ci — сборка / деплой <span class="mark">✏2 · + верификация стенда (kind=verify)</span></span>
     <div class="row">
-      <div class="card gate"><b>🔒 карточка запуска</b><span>джоба · параметры</span></div>
-      <div class="card auto"><b>зелёная → план закрыт</b><span>дальше — предложение архивации прогона</span></div>
+      <div class="card gate"><b>🔒 карточка запуска</b><span>джоба · параметры · стенд (деплой)</span></div>
+      <div class="card auto"><b>зелёная → дальше по плану</b><span>DoD-профиль — следом деплой и verify; без DoD — предложение архивации</span></div>
       <div class="card auto"><b>RED → диагноз</b><span>в диффе — фикс в тот же PR (🔒 карточка пуша) · постороннее — тех-PR · затем ci ×N</span></div>
+    </div>
+    <div class="arrow"><b>↩</b>деплой прошёл — верификация на стенде</div>
+    <div class="row">
+      <div class="card new"><b>✏3 ручная QA — вопрос закрытыми опциями</b><span>PASS / FAIL / не могу проверить · критерии из задания/конвенции · дословный вердикт в задании = pre-approved; smoke-джоба — опция конвенции (🔒 карточка)</span></div>
+      <div class="card new"><b>✏4 PASS → VERDICT: PASS · DOD: met</b><span>слот зелёный → план закрыт → предложение архивации — только при met или записанном отказе; вердикт привязан к деплою #N — новый деплой открывает verify заново</span></div>
+      <div class="card new"><b>✏5 FAIL → диагноз (verify.md)</b><span>код/конфиг — фикс веткой fix&lt;N&gt; + новый PR (после мержа тот же невозможен) → ci(deploy) → ci(verify) ×N · инфра/стенд — issues.md + эскалация DevOps</span></div>
+      <div class="card new"><b>✏6 «не могу проверить» → PENDING</b><span>слот остаётся открытым, прогон не закрыт (DOD: not-met) · пересказ агентом — не вердикт; skipped — записанный skip, не подменяет вердикт</span></div>
     </div>
   </div>
 
-  <div class="note">Директория плана — каскадом: задание &gt; конвенция &gt; дефолт. 📄 Архивация прогона (<code>.qwen/tmp/ship-kit/archive/PRJ-42/</code> — дефолтный временный корень; конвенция может назвать постоянный) предлагается после закрытия плана. Пока план открыт, отчёт фазы кончается строкой <code>ДАЛЬШЕ: продолжи PRJ-42</code>. Схема — пример одного проекта: состав слотов у каждого свой.</div>
+  <div class="note">Директория плана — каскадом: задание &gt; конвенция &gt; дефолт. 📄 Архивация прогона (<code>.qwen/tmp/ship-kit/archive/PRJ-42/</code> — дефолтный временный корень; конвенция может назвать постоянный) предлагается после закрытия плана. Пока план открыт, отчёт фазы кончается строкой <code>ДАЛЬШЕ: продолжи PRJ-42</code>. <span class="mark">✏7</span> Финальный отчёт при DoD-профиле несёт строку <code>DOD: met | not-met | —</code>; статусы задач трекера не меняются — отметка «решено» за человеком. Схема — пример одного проекта: состав слотов у каждого свой.</div>
 
   <details>
     <summary>Исходник mermaid (для правок)</summary>
@@ -105,6 +126,7 @@
     classDef human fill:#e8f4ff,stroke:#3b82f6
     classDef gate fill:#fff3e0,stroke:#f59e0b
     classDef auto fill:#f0fdf4,stroke:#22c55e
+    classDef new fill:#fef2f2,stroke:#ef4444
 
     START(["/ship-kit-task PRJ-42"]):::human
     RES(["продолжи PRJ-42"]):::human
@@ -117,12 +139,20 @@
     CMT["пришли чужие замечания"]:::auto
     FIX["🔒 карточка фикса: черновики ответов + коммиты"]:::gate
     DOFIX["ответы (id → журнал) → пуш → resolve"]:::auto
-    SCI["🔒 карточка запуска джобы"]:::gate
-    GREEN(["зелёная → план закрыт → предложение архивации"]):::auto
+    SCI["🔒 карточка запуска джобы (build)"]:::gate
+    GREEN(["зелёная → дальше по плану (без DoD — предложение архивации)"]):::auto
     RED["RED → диагноз"]:::auto
     FS["причина в диффе → фикс в тот же PR"]:::auto
     FIXC["🔒 карточка пуша фикса (в тот же PR)"]:::gate
     FT["посторонняя → тех-PR (слот дописан)"]:::auto
+    SDEP["🔒 карточка запуска деплоя (стенд из конвенции)"]:::gate
+    DWAIT(["деплой RUNNING → SUCCESS"]):::auto
+    VMAN["✏ верификация: ручная QA — вопрос PASS / FAIL / не могу проверить (критерии из задания/конвенции)"]:::human
+    VSMOKE["✏ smoke по конвенции: 🔒 карточка → джоба/локальная read-only команда"]:::gate
+    VPASS(["✏ VERDICT: PASS · DOD: met → план закрыт → архивация (met / записанный отказ)"]):::auto
+    VFAIL["✏ FAIL → диагноз verify.md: код/конфиг — фикс fix&lt;N&gt; → новый PR (🔒 пуш+PR) → ci(deploy) → ci(verify) ×N"]:::auto
+    VESC["✏ инфра/стенд — issues.md + эскалация DevOps"]:::auto
+    VPEN(["✏ «не могу проверить» → PENDING: слот открыт, DOD: not-met → ДАЛЬШЕ: продолжи PRJ-42"]):::auto
     DAL["ДАЛЬШЕ: продолжи PRJ-42"]:::auto
 
     START --> CHK --> NXT
@@ -132,11 +162,18 @@
     NXT -->|слот pr| SPR -->|«да»: пуш + PR| WAIT
     WAIT -->|замечания| CMT --> FIX -->|«да»| DOFIX --> WAIT
     WAIT -->|MERGED| NXT
-    NXT -->|слот ci| SCI
+    NXT -->|слот ci (build)| SCI
     SCI -->|зелёная| GREEN
     SCI -->|RED| RED
     RED -->|в диффе| FS --> FIXC -->|«да»: пуш| WAIT
     RED -->|посторонняя| FT --> SPR
+    GREEN -->|DoD-профиль| SDEP -->|«да»: деплой| DWAIT
+    DWAIT -->|manual (дефолт)| VMAN
+    DWAIT -->|smoke назван| VSMOKE --> VMAN
+    VMAN -->|PASS| VPASS
+    VMAN -->|FAIL: код/конфиг| VFAIL
+    VMAN -->|FAIL: инфра/стенд| VESC
+    VMAN -->|не могу проверить| VPEN
     NXT -.-> DAL
     DAL -.-> RES</pre>
   </details>
