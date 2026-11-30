@@ -51,21 +51,32 @@
 <body>
 <div class="wrap">
   <h1>ship-kit — прогон одним взглядом</h1>
-  <p class="sub">v3.1.0 · человек печатает два текста · всё необратимое — через 🔒-карточку · остальное идёт само · <b style="color:#b91c1c">✏ красное — добавлено change'ом stand-verify</b></p>
+  <p class="sub">v3.2.0 · человек печатает два текста · всё необратимое — через 🔒-карточку · остальное идёт само · <b style="color:#b91c1c">✏ красное — stand-verify (3.1.0) · ✎ бордовое — setup-kit (3.2.0)</b></p>
 
   <div class="legend">
     <span class="lg human">печатает человек</span>
     <span class="lg gate">🔒 подтверждение</span>
     <span class="lg auto">идёт само</span>
     <span class="lg new">✏ новое в 3.1.0 — верификация на стенде</span>
+    <span class="lg new">✎ новое в 3.2.0 — обязательные роли, каталог, setup</span>
+  </div>
+
+  <div class="step">
+    <span class="num">0 · установка (однократно) <span class="mark">✎1 · ship-kit-setup</span></span>
+    <div class="row">
+      <div class="card human"><b>/ship-kit-setup настрой ship-kit</b><span>материалы любого формата: файл проектов, схемы проекта, settings.json → mcpServers</span></div>
+      <div class="card gate"><b>🔒 карточка-превью каталога</b><span>дерево · каждое значение с источником · повторный вызов — diff, не перезапись</span></div>
+      <div class="card auto"><b>→ каталог ship-kit/</b><span>project.md · apps/ · workflows.md · local.example.md → local.md · knowledge/ · не коммитит</span></div>
+    </div>
   </div>
 
   <div class="step">
     <span class="num">1 · старт</span>
     <div class="row">
-      <div class="card human"><b>/ship-kit-task PRJ-42</b><span>старт: задание + MCP-алиасы</span></div>
+      <div class="card human"><b>/ship-kit-task PRJ-42</b><span>старт: задание; MCP — алиасами или конвенцией (каталог ship-kit/ · local.md)</span></div>
       <div class="card human"><b>продолжи PRJ-42</b><span>возврат: строка из отчёта «ДАЛЬШЕ»</span></div>
       <div class="card gate"><b>чек-лист / остаток плана → одно «да»</b><span>старт с профилем или внешними скиллами — весь порядок; «продолжи» — остаток; простой старт без внешних — без вопроса</span></div>
+      <div class="card new"><b>✎2 ❌ обязательная роль не разрешена</b><span>Шаг-0, стоп-блок до работы: /mcp · settings.json → mcpServers · прописать в конвенцию (project.md / local.md); необязательные роли — «работай без него»</span></div>
     </div>
   </div>
 
@@ -118,7 +129,7 @@
     </div>
   </div>
 
-  <div class="note">Директория плана — каскадом: задание &gt; конвенция &gt; дефолт. 📄 Архивация прогона (<code>.qwen/tmp/ship-kit/archive/PRJ-42/</code> — дефолтный временный корень; конвенция может назвать постоянный) предлагается после закрытия плана. Пока план открыт, отчёт фазы кончается строкой <code>ДАЛЬШЕ: продолжи PRJ-42</code>. <span class="mark">✏7</span> Финальный отчёт при DoD-профиле несёт строку <code>DOD: met | not-met | —</code>; статусы задач трекера не меняются — отметка «решено» за человеком. Схема — пример одного проекта: состав слотов у каждого свой.</div>
+  <div class="note">Директория плана — каскадом: задание &gt; конвенция &gt; дефолт. 📄 Архивация прогона (<code>.qwen/tmp/ship-kit/archive/PRJ-42/</code> — дефолтный временный корень; конвенция может назвать постоянный) предлагается после закрытия плана. Пока план открыт, отчёт фазы кончается строкой <code>ДАЛЬШЕ: продолжи PRJ-42</code>. <span class="mark">✏7</span> Финальный отчёт при DoD-профиле несёт строку <code>DOD: met | not-met | —</code>; статусы задач трекера не меняются — отметка «решено» за человеком. <span class="mark">✎3</span> Конвенция проекта — каталог <code>ship-kit/</code> (<code>project.md</code> · <code>apps/</code> · <code>workflows.md</code> · <code>local.example.md</code> → личный <code>local.md</code> · <code>knowledge/</code> — база знаний эксплуатации MCP для диагностики), сильнее плоского файла проектов. <span class="mark">✎4</span> Слот ci один: kind и джобу называет задание — перечень джоб конвенции планом не становится; хвост ci(deploy)/ci(verify) дописывают только DoD-профиль или явное задание. Схема — пример одного проекта: состав слотов у каждого свой.</div>
 
   <details>
     <summary>Исходник mermaid (для правок)</summary>
@@ -130,6 +141,8 @@
 
     START(["/ship-kit-task PRJ-42"]):::human
     RES(["продолжи PRJ-42"]):::human
+    SETUP(["/ship-kit-setup: материалы любого формата → 🔒 карточка → каталог ship-kit/"]):::human
+    MSTOP["✎ обязательная роль не разрешена → стоп-блок до работы"]:::new
     CHK["чек-лист/остаток плана → одно «да»"]:::gate
     NXT["следующий слот — ведёт модель"]:::auto
     EXT["слот набора (spec · apply · …)"]:::auto
@@ -157,6 +170,8 @@
 
     START --> CHK --> NXT
     RES --> CHK
+    SETUP -.->|однократно, до старта| START
+    CHK -.->|Шаг-0: роль обязательна, сервера нет| MSTOP
     NXT -->|слот набора| EXT --> NXT
     EXT -->|слот был spec| REV -->|продолжить| NXT
     NXT -->|слот pr| SPR -->|«да»: пуш + PR| WAIT

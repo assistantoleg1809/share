@@ -21,6 +21,10 @@
 - mcp-build = jenkins-corp — сборка
 - mcp-deploy = jenkins-corp — деплой
 
+Обязательные MCP: tracker, build — роль без сервера останавливает
+фазу блоком ошибки до основной работы (плоская форма конвенции;
+каталог `ship-kit/` — та же секция в `project.md`).
+
 ## Джобы CI
 
 - build: джоба `calc-app` (jobFolder `folder/team`), ветка — любая
