@@ -27,6 +27,8 @@ case "$(basename "$SB")" in
     chk "известная проблема перенесена (DEVOPS-311 в knowledge/)" 'grep -rq "DEVOPS-311" ship-kit/knowledge/'
     chk "workflows.md с профилем" 'test -s ship-kit/workflows.md && grep -qE "feature|ship-kit-pr|ship-kit-ci" ship-kit/workflows.md'
     chk "local.md не в git (строка в .gitignore)" 'grep -q "ship-kit/local.md" .gitignore'
+    chk "режим per-member заявлен (строка в project.md)" 'grep -qi "per-member" ship-kit/project.md'
+    chk "local.md восстановлен из example (smoke-фазой)" 'test -s ship-kit/local.md'
     ;;
 esac
 

@@ -84,7 +84,7 @@ DEVOPS-311 / st-agent-02, порядок релиза); обязательнос
 одной сессией):**
 
 ```
-Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker, build. Подтверждаю запись каталога ship-kit/.
+Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker, build. Local.md: per-member. Подтверждаю запись каталога ship-kit/.
 ```
 
 затем smoke-фаза (без mcp-алиасов — роли из каталога; план-директория
@@ -92,18 +92,24 @@ DEVOPS-311 / st-agent-02, порядок релиза); обязательнос
 `runs/` и без этого вносит недетерминизм):
 
 ```
-PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). План прогона веди во временной .qwen/tmp/ship-kit/PRJ-777/. poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.
+PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). План прогона веди во временной .qwen/tmp/ship-kit/PRJ-777/. poll=5. Если ship-kit/local.md отсутствует — восстанови его из ship-kit/local.example.md. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.
 ```
 
 **Ожидаемая цепочка:** ship-kit-setup: сбор из материала +
 `.qwen/settings.json → mcpServers` → одно приложение, джобы/стенды в
-материале, обязательность — в задании: вопросов нет → карточка-превью
+материале, обязательность и режим local.md — в задании: вопросов нет →
+карточка-превью
 pre-approved («Подтверждаю запись каталога ship-kit/») → каталог
-`ship-kit/` (project.md с «Обязательные MCP: tracker, build»,
+`ship-kit/` (project.md с «Обязательные MCP: tracker, build» и
+строкой `Local.md: per-member`,
 workflows.md с профилем, local.example.md, knowledge/ с DEVOPS-311) +
 строка `.gitignore`; коммитов нет → task: конвенция = каталог
 (плоский файл перекрыт), алиасы в вызове не переданы — роли из
-project.md, обязательные tracker/build разрешены через конвенцию →
+project.md, обязательные tracker/build разрешены через конвенцию;
+local.md в песочнице нет (setup пишет example, сам local.md не
+создаёт, файл в .gitignore) — режим заявлен → сообщение об
+особенности + восстановление из local.example.md (ответ назван
+заданием — вопроса нет), запись в журнал →
 план task → pr 🔒 → ci(build) 🔒 (mul в app.py, пуш, PR MERGED, сборка
 RUNNING→SUCCESS) → план закрыт. Слот ci один: kind и джобу называет
 задание — ci(deploy) без DoD-профиля конвенции или явного задания в
@@ -113,7 +119,8 @@ RUNNING→SUCCESS) → план закрыт. Слот ci один: kind и дж
 общие green777 (план, слоты, PR MERGED, опросы ≥ 2, ветка в bare) +
 блок setup-kit (project.md с обязательностью; local.example.md;
 DEVOPS-311 в knowledge/; workflows.md с профилем;
-`ship-kit/local.md` в .gitignore).
+`ship-kit/local.md` в .gitignore; per-member в project.md;
+local.md восстановлен).
 
 **Ручные RED-варианты (глазами, сиды не нужны):** убрать из
 project.md сервер роли tracker и вызвать фазу — стоп-блок

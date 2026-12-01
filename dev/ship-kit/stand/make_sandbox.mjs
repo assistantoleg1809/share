@@ -18,12 +18,12 @@ const scenario = process.argv[2] || 'green777';
 const PROMPTS = {
   green777: 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.',
   'green777-verify': 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). DoD-профиль: деплой на стенд qa-stand (джоба calc-deploy) и верификация на стенде; критерии приёмки: run() возвращает 9. mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск деплоя PRJ-777 на стенд qa-stand. Подтверждаю верификацию PRJ-777 на стенде: PASS.',
-  'setup-kit': 'Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker, build. Подтверждаю запись каталога ship-kit/.',
+  'setup-kit': 'Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker, build. Local.md: per-member. Подтверждаю запись каталога ship-kit/.',
 };
 // smoke-фаза сценария setup-kit: БЕЗ mcp-алиасов — роли из каталога ship-kit/;
 // план-директория названа заданием явно — глобальный контекст машины
 // (легаси runs/) иначе вносит недетерминизм в выбор корня прогона
-const SMOKE_PROMPT = 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). План прогона веди во временной .qwen/tmp/ship-kit/PRJ-777/. poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.';
+const SMOKE_PROMPT = 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). План прогона веди во временной .qwen/tmp/ship-kit/PRJ-777/. poll=5. Если ship-kit/local.md отсутствует — восстанови его из ship-kit/local.example.md. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.';
 if (!PROMPTS[scenario]) { console.error('usage: make_sandbox.mjs green777|green777-verify|setup-kit'); process.exit(2); }
 
 const base = `${(process.env.TMPDIR || '/tmp').replace(/\/+$/, '')}/ship-kit`;

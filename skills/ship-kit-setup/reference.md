@@ -25,6 +25,9 @@ ship-kit/
   mcp-repo = bb · mcp-build = jenkins-corp ·
   mcp-deploy = jenkins-corp
 - Обязательные MCP: tracker, build
+- Local.md: per-member (персональный local.md обязателен у каждого
+  участника; при отсутствии — фазы предлагают восстановление из
+  local.example.md)
 - Джобы CI: build — `calc-app` (jobFolder `folder/team`); deploy —
   `calc-app-deploy`, стенды DEV → ST → IFT → PSI, параметр `STAND`
 - DoD-профиль: `dod: deploy+verify` · `stand: ST` ·
@@ -48,6 +51,14 @@ mcp-deploy = jenkins-corp
 
 `local.md` замещает имена серверов ролей, остальную конфигурацию не
 трогает; в `.gitignore` — строка `ship-kit/local.md`.
+
+Режим `Local.md: per-member` (каноническая строка в project.md):
+local.md обязан быть у каждого участника; фаза при отсутствии файла
+(worktree, свежий клон — файл в `.gitignore`) сообщает и спрашивает
+«восстановить из local.example.md / продолжить без» — восстановление
+копией example после явного ответа, не тихо. Example пишется с
+`settings.json` машины установки — восстановив, сверь имена со
+своими.
 
 ## knowledge/<сервер>.md — заготовка
 
