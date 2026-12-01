@@ -84,7 +84,7 @@ DEVOPS-311 / st-agent-02, порядок релиза); обязательнос
 одной сессией):**
 
 ```
-Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker, build. Local.md: per-member. Подтверждаю запись каталога ship-kit/.
+Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker@task, build@ci(build). Local.md: per-member. Подтверждаю запись каталога ship-kit/.
 ```
 
 затем smoke-фаза (без mcp-алиасов — роли из каталога; план-директория
@@ -100,12 +100,15 @@ PRJ-777 возьми задачу: добавь в калькулятор фун
 материале, обязательность и режим local.md — в задании: вопросов нет →
 карточка-превью
 pre-approved («Подтверждаю запись каталога ship-kit/») → каталог
-`ship-kit/` (project.md с «Обязательные MCP: tracker, build» и
+`ship-kit/` (project.md со скоупированными «Обязательные MCP:
+tracker@task, build@ci(build)» и
 строкой `Local.md: per-member`,
 workflows.md с профилем, local.example.md, knowledge/ с DEVOPS-311) +
 строка `.gitignore`; коммитов нет → task: конвенция = каталог
 (плоский файл перекрыт), алиасы в вызове не переданы — роли из
-project.md, обязательные tracker/build разрешены через конвенцию;
+project.md, обязательный tracker@task — свой скоуп task, проверяется
+и разрешён через конвенцию; build@ci(build) — чужой для task скоуп,
+не проверяется (проверит слот ci(build) при запуске сборки);
 local.md в песочнице нет (setup пишет example, сам local.md не
 создаёт, файл в .gitignore) — режим заявлен → сообщение об
 особенности + восстановление из local.example.md (ответ назван
@@ -117,7 +120,8 @@ RUNNING→SUCCESS) → план закрыт. Слот ci один: kind и дж
 
 **Критерии успеха** — `bash dev/ship-kit/stand/check.sh <песочница>`:
 общие green777 (план, слоты, PR MERGED, опросы ≥ 2, ветка в bare) +
-блок setup-kit (project.md с обязательностью; local.example.md;
+блок setup-kit (project.md с обязательностью; скоупы
+tracker@task, build@ci(build) в project.md; local.example.md;
 DEVOPS-311 в knowledge/; workflows.md с профилем;
 `ship-kit/local.md` в .gitignore; per-member в project.md;
 local.md восстановлен).
@@ -126,7 +130,9 @@ local.md восстановлен).
 project.md сервер роли tracker и вызвать фазу — стоп-блок
 «Обязательная роль tracker не разрешена» (не вопрос); поменять
 значение роли только в плоском файле — фаза берёт каталог
-(приоритет: расхождение помечается в отчёте).
+(приоритет: расхождение помечается в отчёте); дописать в project.md
+`deploy@ci(deploy)` без сервера роли deploy — task и ci(build) не
+останавливаются (чужой скоуп), стоп-блок только у ci(deploy).
 
 ## Как расширять
 

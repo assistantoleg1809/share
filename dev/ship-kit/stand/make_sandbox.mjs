@@ -18,7 +18,7 @@ const scenario = process.argv[2] || 'green777';
 const PROMPTS = {
   green777: 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.',
   'green777-verify': 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). DoD-профиль: деплой на стенд qa-stand (джоба calc-deploy) и верификация на стенде; критерии приёмки: run() возвращает 9. mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск деплоя PRJ-777 на стенд qa-stand. Подтверждаю верификацию PRJ-777 на стенде: PASS.',
-  'setup-kit': 'Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker, build. Local.md: per-member. Подтверждаю запись каталога ship-kit/.',
+  'setup-kit': 'Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker@task, build@ci(build). Local.md: per-member. Подтверждаю запись каталога ship-kit/.',
 };
 // smoke-фаза сценария setup-kit: БЕЗ mcp-алиасов — роли из каталога ship-kit/;
 // план-директория названа заданием явно — глобальный контекст машины

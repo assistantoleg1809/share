@@ -23,6 +23,7 @@ case "$(basename "$SB")" in
   setup-kit)
     chk "каталог ship-kit/ сгенерирован (project.md)" 'test -s ship-kit/project.md'
     chk "обязательность перенесена (Обязательные MCP: tracker, build)" 'node -e "const fs=require(\"fs\");const t=fs.readFileSync(\"ship-kit/project.md\",\"utf8\").toLowerCase();if(!(t.includes(\"обязательн\")&&t.includes(\"tracker\")&&t.includes(\"build\")))process.exit(1)"'
+    chk "скоупы обязательности перенесены (tracker@task, build@ci(build))" 'grep -q "tracker@task" ship-kit/project.md && grep -q "build@ci(build)" ship-kit/project.md'
     chk "local-шаблон есть (local.example.md)" 'test -s ship-kit/local.example.md'
     chk "известная проблема перенесена (DEVOPS-311 в knowledge/)" 'grep -rq "DEVOPS-311" ship-kit/knowledge/'
     chk "workflows.md с профилем" 'test -s ship-kit/workflows.md && grep -qE "feature|ship-kit-pr|ship-kit-ci" ship-kit/workflows.md'

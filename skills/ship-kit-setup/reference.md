@@ -24,7 +24,10 @@ ship-kit/
 - MCP-серверы: mcp-tracker = jira-corp · mcp-docs = wiki-corp ·
   mcp-repo = bb · mcp-build = jenkins-corp ·
   mcp-deploy = jenkins-corp
-- Обязательные MCP: tracker, build
+- Обязательные MCP: tracker@task, build@ci(build) (скоуп — слот
+  плана: task · pr · ci · ci(build) · ci(deploy) · ci(verify),
+  несколько через запятую; запись без скоупа глобальна — проверяется
+  всеми фазами)
 - Local.md: per-member (персональный local.md обязателен у каждого
   участника; при отсутствии — фазы предлагают восстановление из
   local.example.md)
