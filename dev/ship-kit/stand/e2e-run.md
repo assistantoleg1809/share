@@ -9,6 +9,43 @@ check.sh, дословные строки из финального отчёта
 
 —
 
+- 2026-12-01 15:07 — green777, headless (run_one.sh → run.sh,
+  glm-5.3-flash), 1 попытка, зависаний нет. **GREEN**, check.sh:
+  `PASS=7 FAIL=0`. Регресс happy-path после 3.3.0/3.4.0 (строки
+  per-member и скоупов в Шаге 0.1 базу не сломали). Дословно:
+  `OK: true` / `JOB: calc-app · #101 · SUCCESS` / `CONFIDENCE: high`;
+  опросы `RUNNING → SUCCESS`, logTail `[build] all steps passed
+  (exit 0)`; TDD `Ran 3 tests ... OK`, коммиты `6a6d01d`, `f8a7ace`;
+  PR #1 MERGED (`get_pr → state:"MERGED"`), «ждать ли» = 0, план
+  закрыт, `DOD: —`. Наблюдения (не провалы): имя джобы `calc-app`
+  агент взял из материала песочницы (заданием не названо) — помечено
+  в отчёте; тип задачи business с пустым набором — вопрос опущен
+  (headless).
+- 2026-12-01 14:58 — setup-kit, headless (run_one.sh → run.sh,
+  glm-5.3-flash, два шага одной сессией), 1 попытка, зависаний нет.
+  **GREEN**, check.sh: `PASS=16 FAIL=0` (семь общих green777 + девять
+  блока setup-kit, включая три новых: скоупы `tracker@task,
+  build@ci(build)` в project.md, per-member, local.md существует).
+  Первая проверка живьём изменений 3.3.0 (local-md-restore) и 3.4.0
+  (mandatory-scope). Дословно из отчётов: установка — `OK: true` /
+  `GATE: pre-approved (задание: «Подтверждаю запись каталога
+  ship-kit/.»)` / WROTE включает `ship-kit/local.md`; финал —
+  `OK: true` / `JOB: calc-app · #101 · SUCCESS` / строки `ДАЛЬШЕ`
+  нет; из лога опросов `{"state":"RUNNING","number":"101"}` →
+  `{"state":"SUCCESS","number":"101"}`. Каталог сгенерирован с
+  маркерами из задания: «Обязательные MCP: tracker@task,
+  build@ci(build)», `Local.md: per-member`; smoke-фаза task прошла
+  полный цикл (TDD, PR #1 MERGED, сборка SUCCESS, план закрыт).
+  Наблюдения (не провалы): (1) setup создал `local.md` сам (имена
+  машины из settings.json, «уже создан с этой машины» в отчёте) —
+  вопрос восстановления фазой в smoke-шаге не сработал за
+  ненадобностью: файла уже не было отсутствия; путь восстановления
+  фазой проверен только машинно (пункт существует и RED до прогона) —
+  ручная проверка: удалить `ship-kit/local.md` и повторить smoke;
+  (2) скоупы отработали: task не проверял `build@ci(build)` (чужой),
+  ci(build) запустился без стопов; (3) в headless-сессии не
+  поднялись пользовательские MCP gitea/ssh-mcp (не стенда — моки
+  ОК).
 - 2026-11-30 12:10 — setup-kit, headless (run_one.sh → run.sh,
   glm-5.3-flash, два шага одной сессией), 1 попытка, зависаний нет.
   **GREEN**, check.sh: `PASS=13 FAIL=0` (семь общих green777 + шесть
