@@ -167,6 +167,8 @@ def load_tokens(root):
 def token_state(tok, now):
     try:
         created = datetime.fromisoformat(str(tok["created"]))
+        if created.tzinfo is not None:
+            created = created.astimezone().replace(tzinfo=None)
     except Exception:
         return "broken"
     try:

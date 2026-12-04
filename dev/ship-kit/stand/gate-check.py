@@ -84,6 +84,12 @@ def main():
     check("2d третий вызов → allow (удаление на нуле)", call(p, "run_shell_command", {"command": PUSH_CMD}), "allow")
     check("2e четвёртый → deny (токен израсходован)", call(p, "run_shell_command", {"command": PUSH_CMD}), "deny")
 
+    # 2z. регресс: токен с таймзоной в created (+03:00) — не должен ломать сравнение
+    p = proj(ws, "2z", GATES)
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 1, "source": "карточка",
+                              "created": datetime.now().astimezone().isoformat(), "ttl": 3600})
+    check("2z токен с таймзоной → allow", call(p, "run_shell_command", {"command": PUSH_CMD}), "allow")
+
     # 3. истёкший токен
     p = proj(ws, "3", GATES)
     token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
