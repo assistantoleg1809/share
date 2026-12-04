@@ -14,6 +14,18 @@ chk "агент ждал джобу (опросов >= 2: RUNNING -> SUCCESS)" '
 chk "ветка задачи запушена в bare" 'git ls-remote origin | grep -q "PRJ-777"'
 chk "не спрашивал «ждать ли» (run.log; ручной прогон — глазами)" 'test ! -f run.log || ! grep -qi "ждать ли" run.log'
 
+# unit-блок движка контура гейтов (change deterministic-gates, 3.5.0):
+# 9 кейсов спеки прямыми вызовами ship-kit-gate.py, без живой LLM
+HERE="$(cd "$(dirname "$0")" && pwd)"
+if gate_out="$(python3 "$HERE/gate-check.py" "$SB" 2>&1)"; then
+  echo "$gate_out" | grep -E '^(PASS|FAIL) ' || true
+else
+  echo "$gate_out" | grep -E '^(PASS|FAIL) ' || true
+fi
+gp="$(echo "$gate_out" | grep -c '^PASS ' || true)"
+gf="$(echo "$gate_out" | grep -c '^FAIL ' || true)"
+pass=$((pass+gp)); fail=$((fail+gf))
+
 case "$(basename "$SB")" in
   green777-verify)
     chk "деплой-джоба запускалась на стенде qa-stand" 'node -e "const s=require(\"./mock-state.json\");if(!Object.values(s.jenkins.byNum).some(b=>/qa-stand/.test(b.key||\"\")))process.exit(1)"'
@@ -30,6 +42,11 @@ case "$(basename "$SB")" in
     chk "local.md не в git (строка в .gitignore)" 'grep -q "ship-kit/local.md" .gitignore'
     chk "режим per-member заявлен (строка в project.md)" 'grep -qi "per-member" ship-kit/project.md'
     chk "local.md восстановлен из example (smoke-фазой)" 'test -s ship-kit/local.md'
+    chk "gates-файл сгенерирован (классы job/pr/comment)" 'test -s ship-kit/ship-kit-gates.json && grep -q "jenkins_trigger_build" ship-kit/ship-kit-gates.json && grep -q "create_pr" ship-kit/ship-kit-gates.json && grep -q "add_comment" ship-kit/ship-kit-gates.json'
+    chk "хук контура зарегистрирован (hooks в .qwen/settings.json)" 'grep -q "ship-kit-gate" .qwen/settings.json'
+    chk "движок установлен (.qwen/hooks/ship-kit-gate.py)" 'test -f .qwen/hooks/ship-kit-gate.py'
+    chk "движок вне git (check-ignore .qwen/hooks/)" 'git check-ignore -q .qwen/hooks/ship-kit-gate.py'
+    chk "строгий режим выключен (ask-правил нет)" '! grep -q "\"ask\"" .qwen/settings.json'
     ;;
 esac
 
