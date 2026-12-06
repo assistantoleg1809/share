@@ -1,7 +1,8 @@
 # Deep-dive: проектирование инструментов и харнесс-инженерия
 
-Дополнение к [README.md](README.md) — углубление двух разделов памятки: «MCP-сервер» (дизайн тулз,
-источник [9]) и «Харнесс» (источник [34]). Дата: 2026-12-06. Метод: cheap-субагент, обе статьи
+Дополнение к [README.md](README.md) — углубление источников [9] (дизайн тулз, раздел «MCP-сервер»
+памятки) и [34] (харнесс-инженерия: agentfiles, MCP-серверы, скиллы, субагенты, хуки, back-pressure —
+разделы «Скилл», «Субагент», «MCP-сервер», «Хук», «Харнесс» памятки). Дата: 2026-12-06. Метод: cheap-субагент, обе статьи
 прочитаны целиком web_read; даты/авторы сняты из meta-тегов страниц. Цитаты переведены с английского,
 оригиналы — по URL. Снимки упомянутых репо: `refs/anthropics-skills/`, `refs/agentskills-spec/`.
 
@@ -52,9 +53,9 @@ URL: https://www.anthropic.com/research/writing-tools-for-agents
 - «Нужно переориентировать практику разработки от предсказуемых детерминированных паттернов к недетерминированным».
 - Формула: «Эффективные тулзы намеренно и ясно определены, экономно расходуют контекст агента, комбинируются в разнообразные воркфлоу и позволяют агенту интуитивно решать реальные задачи».
 
-Provenance-замечания: термины «Poka-yoke» и «ACI» в этой статье отсутствуют (grep сырого HTML — 0 вхождений; они из «Building Effective Agents» [1]); примеры JSON (enum, detailed/concise/truncated/error) в статье вставлены картинками — числа токенов 206/72 взяты из текста.
+Provenance-замечания: термины «Poka-yoke» и «ACI» в этой статье отсутствуют (grep сырого HTML — 0 вхождений; повторная проверка web_read 2026-12-06 — 0 вхождений; они из «Building Effective Agents» [1]; HTML-снимок в refs/ не сохранён, проверка повторяется только по живому URL); примеры JSON (enum, detailed/concise/truncated/error) в статье вставлены картинками — числа токенов 206/72 взяты из текста (подтверждено web_read 2026-12-06).
 
-## 2. HumanLayer — «Skill Issue: Harness Engineering for Coding Agents» (Kyle, 12.03.2026, 23 мин) — [34]
+## 2. HumanLayer — «Skill Issue: Harness Engineering for Coding Agents» (Kyle, 12.03.2026, чтение ~23 мин) — [34]
 
 URL: https://humanlayer.dev/blog/skill-issue-harness-engineering-for-coding-agents
 
@@ -62,7 +63,7 @@ URL: https://humanlayer.dev/blog/skill-issue-harness-engineering-for-coding-agen
 - «кодинг-агент = ИИ-модель(и) + харнесс»; «это не проблема модели. Это проблема конфигурации». Большие модели получат большие задачи и «продолжат падать неожиданными способами» — «неожиданные режимы отказа — фундаментальная проблема недетерминированных систем». Фокус: «как выжать максимум из сегодняшних моделей?»
 - Термин harness engineering ввёл Viv (@Vtrivedy); цитата Mitchell Hashimoto: «всякий раз, когда агент делает ошибку, ты тратишь время на инженерное решение, чтобы агент никогда больше не сделал её снова».
 - Harness engineering — подмножество context engineering (термин из 12-factor agents): «скиллы, MCP-серверы, субагенты, хуки и back-pressure — тактические решения, к которым мы пришли». Ключевое про субагентов: «субагенты — это „контекст-фаервол“, гарантирующий, что дискретные задачи идут в изолированных контекстных окнах и промежуточный шум не копится в родительской нити, отвечающей за оркестрацию».
-- Оверфиттинг к харнессу: frontier-модели пост-тренируются в своих харнессах (Claude — в Claude Code, GPT-5 Codex — в Codex; OpenCode даже добавил тулзу `apply_patch` под Codex). Данные Terminal Bench 2.0: Opus 4.6 в Claude Code — #33, в чужом харнессе — #5: «модели могут быть over-fitted к своему харнессу».
+- Оверфиттинг к харнессу: frontier-модели пост-тренируются в своих харнессах (Claude — в Claude Code, GPT-5 Codex — в Codex; OpenCode даже добавил тулзу `apply_patch` под Codex) — но это работает в обе стороны («But it cuts both ways»): модели могут быть over-fitted к своему харнессу. Данные Terminal Bench 2.0: Opus 4.6 в Claude Code — #33, а в харнессе, которого не было при пост-тренировке, — #5 (±4 позиции) — пост-тренировка в родном харнессе не гарантирует лучшего результата.
 
 ### CLAUDE.md / AGENTS.md
 - «Детерминистически вливаются в системный промпт харнессом» — начинать настройку харнесса с них; «наш CLAUDE.md — меньше 60 строк».
@@ -78,7 +79,7 @@ URL: https://humanlayer.dev/blog/skill-issue-harness-engineering-for-coding-agen
 ### Skills — переиспользуемые знания (и инструменты)
 - «Мы пихали каждую инструкцию и каждую тулзу в системный промпт, и агент становился только хуже. Мы сжигали instruction budget до того, как агент начинал работу. Скиллы решают это через progressive disclosure — агент получает конкретные инструкции, знания или тулзы только когда решит (или ты решишь за него), что они нужны».
 - Активация: `SKILL.md` грузится в контекст как user message; скилл бандлит файлы (`response_template.md`, `CLIs/linear-cli`...) и главный файл говорит, когда что читать.
-- Тулзы внутрь скилла не запаковать: «невозможно запаковать MCP-серверы или кастомные агент-тулзы прямо в скилл — их нужно писать в исполняемый файл, CLI, NPM-пакет»; вместо Playwright MCP — скилл веб-браузинга на CLI-агенте.
+- Тулзы внутрь скилла не запаковать (агент-тулзы и MCP-серверы; CLI и исполняемые файлы бандлятся — см. предыдущий пункт): «невозможно запаковать MCP-серверы или кастомные агент-тулзы прямо в скилл — их нужно писать в исполняемый файл, CLI, NPM-пакет»; вместо Playwright MCP — скилл веб-браузинга на CLI-агенте.
 - Безопасность: «обращайся со скиллами как с `npm install random-package` — читай, что ставишь» (реестры уже ловили «распространение сотен вредоносных скиллов»; каталоги могут исполнять произвольный код на машине).
 - Стандарт и примеры — локально: `refs/agentskills-spec/` (репо стандарта), `refs/anthropics-skills/` (skills/, spec/, template/).
 
@@ -108,8 +109,8 @@ URL: https://humanlayer.dev/blog/skill-issue-harness-engineering-for-coding-agen
 
 ## Связка с памяткой и ship-kit (локальный синтез)
 
-- В README: принципы 1–5 углубляют раздел «MCP-сервер» (строка про дизайн тулз со ссылкой на [9]); разбор HumanLayer углубляет раздел «Харнесс».
-- ship-kit совпадает по ключевым паттернам: хук-гейт 3.5.0 — дословно «успех молчит, многословен только провал» (allow = тишина, deny = 🔒-карточка с причиной); скиллы task/pr/ci с reference-файлами = progressive disclosure; субагент-делегирование в conveyor = контекст-фаервол + дешёвая модель подзадачам; setup ставит только нужные MCP-роли = «не используешь сервер — выключи».
+- В README: принципы 1–5 углубляют раздел «MCP-сервер» (строка про дизайн тулз со ссылкой на [9]); разбор HumanLayer углубляет разделы «Скилл», «Субагент», «MCP-сервер», «Хук» и «Харнесс».
+- ship-kit совпадает по ключевым паттернам: хук-гейт 3.5.0 — дословно «успех молчит, многословен только провал» (allow — однострочное решение: токен и источник; deny — многострочная 🔒-карточка с причиной); скиллы task/pr/ci с reference-файлами = progressive disclosure; conveyor — стадийная модель: run передаёт исполнителям-скиллам только их MCP и аргументы, e2e-прогоны на дешёвой модели — но паттерн [34] «контекст-фаервол + дешёвая модель подзадачам» (изолированные субагент-контексты) в kit не реализован, исполнители идут в общем контексте; setup ставит только нужные MCP-роли = «не используешь сервер — выключи».
 - Anti-паттерн «идеальная конфигурация заранее» — аргумент к итеративному развитию ship-kit (правки после живых провалов, не превентивно).
 
 ## Источники этого файла
@@ -117,4 +118,4 @@ URL: https://humanlayer.dev/blog/skill-issue-harness-engineering-for-coding-agen
 - [9] 📄 Anthropic: Writing effective tools for AI agents — https://www.anthropic.com/research/writing-tools-for-agents — 11.09.2025 (meta article:published_time; modified 29.11.2026). Одностраничная; примеры JSON — картинками (206/72 токенов — из текста).
 - [34] 📄 HumanLayer: Skill Issue: Harness Engineering for Coding Agents — https://humanlayer.dev/blog/skill-issue-harness-engineering-for-coding-agents — 12.03.2026 (byline Kyle; прочитано целиком).
 - Упомянутые внутри статей (цитируются по тексту [9]/[34], отдельно не проверялись): 12-factor agents (HumanLayer/Dex), context rot (Chroma research), Terminal Bench 2.0, ETH Zurich study (arxiv.org/abs/2602.11988), MCP tool search (Anthropic, experimental), Mitchell Hashimoto, Viv @Vtrivedy.
-- Снимки: `refs/anthropics-skills/` — github.com/anthropics/skills (main, tarball 2026-12-06, без .git); `refs/agentskills-spec/` — github.com/agentskills/agentskills (main, tarball 2026-12-06, без .git).
+- Снимки: `refs/anthropics-skills/` — github.com/anthropics/skills (main, tarball 2026-12-04, без .git); `refs/agentskills-spec/` — github.com/agentskills/agentskills (main, tarball 2026-11-04, без .git).
