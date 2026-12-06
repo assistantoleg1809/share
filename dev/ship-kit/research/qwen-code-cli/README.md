@@ -102,3 +102,37 @@
 - RU-гайды: habr.com/ru/companies/studyai/articles/1022332/, vc.ru/ai/2832703-…, htmlacademy.ru/blog/ai/qwen-code-quick-start-guide
 
 **Снимок зафиксирован на 2026-12-04** — звёзды/активность устареют; перед опорой на позицию сверять с живым GitHub API.
+
+---
+
+## Клонированные копии (2026-12-05)
+
+Shallow-клоны (`git clone --depth 1`) в этот каталог. Отбор: для Qwen Code CLI + **есть тесты** (жёсткий критерий) + популярность; учебность — желательна, но единственный учебный `qwen-code-examples` тестов не имеет и не прошёл. Наличие тестов проверено дважды: GitHub API до клонирования и статически в клонах (каталоги/конфиги/файлы); **сами сюиты не запускались** (e2e/conformance этих репо ходят в живых LLM/агентов — прогон дорого).
+
+| Каталог | Репо | ★ (04.12) | Тесты — проверено в клоне | HEAD |
+|---|---|---|---|---|
+| `AionUi/` | [iOfficeAI/AionUi](https://github.com/iOfficeAI/AionUi) | 34 661 | `tests/` + 534 `*.test/*.spec`, vitest + playwright | e108b6b |
+| `acpx/` | [openclaw/acpx](https://github.com/openclaw/acpx) | 3 496 | `test/` + `conformance/` + 223 файла, node:test + stryker (мутационное) | d035c0b |
+| `qwen-audio-agent/` | [QwenAudio/qwen-audio-agent](https://github.com/QwenAudio/qwen-audio-agent) | 3 336 | `test/` + 440 файлов, node:test + playwright | 5cadefd |
+| `vercel-skills/` | [vercel-labs/skills](https://github.com/vercel-labs/skills) | 42 402 | `tests/` + `e2e/` + 117 файлов, vitest | 71e158f |
+| `bailian-cli/` | [modelstudioai/cli](https://github.com/modelstudioai/cli) | 379 | `packages/*/tests` (8 пакетов, вкл. core/cli/commands/e2e) + 503 файла, раннер `vp test` | ae2c61f |
+
+Отклонены по критерию «есть тесты»: `QwenLM/qwen-code-examples` (официальный учебный — тестов нет ни на одном уровне: root/sdk/apps/skills), `jucish2019-a11y/awesome-qwen-agents` (справочник агентов, кода нет); `Piebald-AI/gemini-cli-desktop` — тесты только во frontend, Rust-ядро (инлайн `#[test]`) листингом не проверяется — не клонирован.
+
+Вложенные `.git` клонов в родительский репо `share` не добавляются; клоны — рабочий материал ресёрча.
+
+---
+
+## Клонированные копии — живые LLM/агент-тесты (2026-12-05, партия 2)
+
+Второй отбор: репозитории, где есть именно **живые тесты** — e2e/интеграционные против реальных LLM API / агент-CLI (образец паттерна — `gemini-acp-conversation.e2e.ts` у AionUi из партии 1). Проверка: GitHub API (cheap-агент, 8 кандидатов) + статически в клонах; **сами живые сюиты не запускались**. Клоны `--depth 1`; cline клонировался с `filter.lfs→cat` — git-lfs в песочнице нет, LFS-файлы лежат текстовыми указателями (первый чекаут без этого флага молча обрезал индекс).
+
+| Каталог | Репо | ★ (05.12) | Живой контур — проверено в клоне | HEAD |
+|---|---|---|---|---|
+| `openhands/` | [OpenHands/OpenHands](https://github.com/OpenHands/OpenHands) | 94 909 | `tests/e2e/{live, live-acp, mock-llm}` — playwright «real LLM-backed Agent Server conversation through the UI»; skip-гейт `LIVE_E2E_LLM_API_KEY ?? OPENAI_API_KEY ?? ANTHROPIC_API_KEY ?? LLM_API_KEY`; в CI живые не гоняются (мок-LLM-сервер) | 4788dd6 |
+| `cline/` | [cline/cline](https://github.com/cline/cline) | 72 070 | `evals/{e2e, smoke-tests, benchmarks}` — реальные задачи cline-bench (сабмодуль `evals/cline-bench`, без него задачи не поднять); гейт `ANTHROPIC_API_KEY`/`API_KEY` + `DAYTONA_API_KEY` (песочница), запуск вручную, вне CI | fa6a345 |
+| `goose/` | [aaif-goose/goose](https://github.com/aaif-goose/goose) | 57 314 | Единственный из партии с живым агентом **по расписанию в CI**: `model-toolcall-conformance.yml` + `new-model-check.yml` (cron) с секретами `OPENROUTER_API_KEY`/`ANTHROPIC_API_KEY`; плюс `evals/harbor` | fa09753 |
+| `qwen-code/` | [QwenLM/qwen-code](https://github.com/QwenLM/qwen-code) | 31 122 | Сам CLI: `integration-tests/` локально сидит на fake-openai/dashscope-серверах; живой контур — `.github/workflows/e2e.yml` (post-merge+nightly, trusted context) с секретами `OPENAI_API_KEY`/`OPENAI_BASE_URL`; на форках скипается | bd629f0d |
+| `langchainjs/` | [langchain-ai/langchainjs](https://github.com/langchain-ai/langchainjs) | 18 381 | 235 `*.int.test.ts` по провайдерам; `standard-tests.yml` — ежедневный scheduled CI «Standard Tests (Integration)» с секретами `OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/GOOGLE/GROQ/…; PR-CI моковый | 50dd27d |
+
+Рядом-кандидаты, не склонированные: `Aider-AI/aider` (★50 371, активность упала после 2026-05) и `anthropics/claude-quickstarts` (★22 075, subdir `autonomous-coding`) — живые вызовы есть, но это benchmark/demo-харнессы, не автотесты (PARTIAL); `SWE-agent/SWE-agent` (★20 920) — все автотесты на моках (`litellm.completion` patched), живые прогоны — внешний SWE-bench (NO-LIVE-TESTS). Числа ★ — GitHub API 2026-12-05.
