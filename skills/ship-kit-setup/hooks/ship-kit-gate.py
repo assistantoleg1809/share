@@ -3,11 +3,17 @@
 
 stdin — JSON события хука (tool_name, tool_input, ...); stdout — решение
 {"hookSpecificOutput": {"permissionDecision": "allow"|"deny", ...}}.
-Любой внутренний отказ движка — молча (exit 0, без решения): контур
-усиливает гейты, но не должен останавливать работу проектов.
+Внутренний отказ движка — fail-open (exit 0, без решения): контур
+усиливает гейты, но не должен останавливать работу проектов. Отказы
+конфигурации — честные: битый gates.json и мёртвый git-паттерн класса
+push пишутся в журнал аудита, класс push не отключается молча.
+Обходные формы пуша (полный refspec, --all/--mirror, URL-remote,
+вложенный shell) отклоняются; «тихий пропуск» команды с git push
+вне простой токенизации запрещён.
 """
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -21,6 +27,11 @@ DEFAULT_TTL = 3600
 MAX_TTL = 86400
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
 SEPARATORS = {"&&", "||", ";", "|", "&"}
+SUBSHELL = ("(", ")")
+ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+WRAPPERS = {"sudo", "nohup", "env", "command", "exec"}
+GIT_PUSH_RE = re.compile(r"\bgit\s+push\b")
+CANONICAL_PUSH = "git push"
 ACTION_LOG_MAX = 200
 
 
@@ -44,16 +55,28 @@ def audit(root, *parts):
         pass
 
 
+_CFG_CACHE = {}
+
+
 def load_config(root):
+    key = os.path.abspath(root)
+    if key in _CFG_CACHE:
+        return _CFG_CACHE[key]
     path = os.path.join(root, *GATES_REL)
-    if not os.path.isfile(path):
-        return None
-    try:
-        with open(path, encoding="utf-8") as f:
-            cfg = json.load(f)
-        return cfg if isinstance(cfg, dict) else None
-    except Exception:
-        return None
+    cfg = None
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                cfg = json.load(f)
+            if not isinstance(cfg, dict):
+                cfg = None
+        except Exception:
+            cfg = None
+        if cfg is None:
+            audit(root, "ERROR", "gates.json",
+                  "shape-битый — контур по дефолту (push + целевые ветки)")
+    _CFG_CACHE[key] = cfg
+    return cfg
 
 
 def tokenize(command):
@@ -63,29 +86,70 @@ def tokenize(command):
         return None
 
 
-def find_git_push(tokens):
-    """Индекс токена «push» после «git» (глобальные опции git пропускаются)."""
-    i = 0
-    while i < len(tokens):
-        if tokens[i] == "git":
-            j = i + 1
-            while j < len(tokens) and tokens[j].startswith("-") and tokens[j] not in SEPARATORS:
-                j += 2 if tokens[j] in GIT_OPTS_WITH_VALUE else 1
-            if j < len(tokens) and tokens[j] == "push":
-                return j
-        i += 1
-    return None
-
-
-def push_refs(tokens, j):
-    refs = []
-    for t in tokens[j + 1:]:
-        if t in SEPARATORS:
-            break
-        if t.startswith("-"):
+def command_starts(tokens):
+    """Индексы токенов в позиции команды (начало, после разделителя/скобки,
+    после env-присваиваний и sudo/env/nohup)."""
+    starts = []
+    i, n = 0, len(tokens)
+    while i < n:
+        if tokens[i] in SEPARATORS or tokens[i] in SUBSHELL:
+            i += 1
             continue
-        refs.append(t)
-    return refs
+        j = i
+        while j < n and (ENV_ASSIGN_RE.match(tokens[j]) or tokens[j] in WRAPPERS):
+            j += 1
+        if j < n and tokens[j] not in SEPARATORS and tokens[j] not in SUBSHELL:
+            starts.append(j)
+        while j < n and tokens[j] not in SEPARATORS and tokens[j] not in SUBSHELL:
+            j += 1
+        i = j
+    return starts
+
+
+def find_git_push(tokens):
+    """(индекс «push» после «git» в позиции команды, каталог из «-C») или (None, None)."""
+    for start in command_starts(tokens):
+        if tokens[start] != "git":
+            continue
+        j = start + 1
+        c_dir = None
+        while j < len(tokens) and tokens[j].startswith("-") and tokens[j] not in SEPARATORS:
+            if tokens[j] in GIT_OPTS_WITH_VALUE:
+                if tokens[j] == "-C" and j + 1 < len(tokens):
+                    c_dir = tokens[j + 1]
+                j += 2
+            else:
+                j += 1
+        if j < len(tokens) and tokens[j] == "push":
+            return j, c_dir
+    return None, None
+
+
+def looks_like_url(token):
+    return "://" in token or "@" in token or token.startswith("/") or token.startswith(".")
+
+
+def push_args(tokens, j):
+    """(remote, dst-ветки нормализованы, флаги) — до первого разделителя."""
+    rest = []
+    for t in tokens[j + 1:]:
+        if t in SEPARATORS or t in SUBSHELL:
+            break
+        rest.append(t)
+    flags = [t for t in rest if t.startswith("-")]
+    args = [t for t in rest if not t.startswith("-")]
+    remote = args[0] if args else None
+    dsts = []
+    for r in args[1:]:
+        r = r.lstrip("+")
+        dst = r.split(":", 1)[1] if ":" in r else r
+        if dst.startswith("refs/heads/"):
+            dst = dst[len("refs/heads/"):]
+        elif dst.startswith("refs/"):
+            continue  # tags/remotes — не ветка
+        if dst:
+            dsts.append(dst)
+    return remote, dsts, flags
 
 
 def current_branch(root):
@@ -100,13 +164,30 @@ def current_branch(root):
     return None
 
 
-def shell_patterns(cfg):
+def command_dir(event, tool_input, root):
+    if isinstance(tool_input, dict):
+        d = tool_input.get("directory")
+        if isinstance(d, str) and d:
+            return d
+    d = event.get("cwd")
+    if isinstance(d, str) and d:
+        return d
+    return root
+
+
+def shell_patterns(cfg, root):
     out = {}
     for cls, spec in ((cfg or {}).get("classes") or {}).items():
         pats = (spec or {}).get("shell") or []
         if pats:
-            out[cls] = pats
-    return out or {"push": ["git push"]}
+            out[cls] = list(pats)
+    push_cfg = out.get("push") or []
+    if CANONICAL_PUSH not in push_cfg:
+        if push_cfg:
+            audit(root, "NOTE", "push",
+                  "git-паттерн ≠ канонический «git push» — класс не отключается")
+        out["push"] = [CANONICAL_PUSH] + [p for p in push_cfg if p != CANONICAL_PUSH]
+    return out
 
 
 def shell_match(tokens, pattern):
@@ -114,8 +195,9 @@ def shell_match(tokens, pattern):
     if not pat:
         return None
     if pat[0] == "git":
-        j = find_git_push(tokens) if len(pat) == 2 and pat[1] == "push" else None
-        return j
+        if len(pat) == 2 and pat[1] == "push":
+            return find_git_push(tokens)[0]
+        return None
     n = len(pat)
     for i in range(len(tokens) - n + 1):
         if tokens[i:i + n] == pat:
@@ -200,6 +282,12 @@ def consume_token(root, name, tok):
         return 0
 
 
+def deny_reason(root, cls, action, reason):
+    audit(root, "DENY", cls, action[:ACTION_LOG_MAX], reason)
+    emit(decide("deny", "🔒 ship-kit: " + reason +
+                " Вернись к 🔒-карточке. Действие: " + action))
+
+
 def deny_no_token(root, cls, action):
     reason = ("🔒 ship-kit: класс «%s» без подтверждения. Вернись к 🔒-карточке "
               "(закрытые опции / текстовый канал / дословное «подтверждаю …» в задании), "
@@ -223,8 +311,7 @@ def handle_gated(root, cls, action, now, forbidden=None):
         targets = sorted(set(forbidden_list(root)))
         reason = ("🔒 ship-kit: пуш в целевую ветку «%s» запрещён всегда — токен это не "
                   "авторизует. Целевые ветки: %s" % (forbidden, ", ".join(targets)))
-        audit(root, "DENY", cls, action[:ACTION_LOG_MAX], "целевая ветка " + forbidden)
-        emit(decide("deny", reason))
+        deny_reason(root, cls, action, reason)
         return
     matched_expired = False
     for name, tok in load_tokens(root):
@@ -258,6 +345,54 @@ def forbidden_list(root):
     return _FORBIDDEN_CACHE
 
 
+def analyze_push(root, tokens, command, cmd_dir, now):
+    """Разбор пуша в позиции команды. True — решение вынесено."""
+    j, git_c = find_git_push(tokens)
+    if j is None:
+        return False
+    action = command.strip()
+    remote, dsts, flags = push_args(tokens, j)
+    if "--all" in flags or "--mirror" in flags:
+        deny_reason(root, "push", action,
+                    "пуш --all/--mirror запрещён всегда (включает целевые ветки).")
+        return True
+    if remote and looks_like_url(remote):
+        deny_reason(root, "push", action,
+                    "пуш в URL-remote «%s» запрещён — гейт пуша не обходится через адрес." % remote)
+        return True
+    branch_dir = git_c or cmd_dir or root
+    resolved = []
+    for d in dsts:
+        if d == "HEAD":
+            resolved.append(current_branch(branch_dir) or d)
+        else:
+            resolved.append(d)
+    if not resolved:
+        cur = current_branch(branch_dir)
+        if cur:
+            resolved.append(cur)
+    targets = forbidden_list(root)
+    hit = next((b for b in resolved if b in targets), None)
+    if hit:
+        handle_gated(root, "push", action, now, forbidden=hit)
+        return True
+    handle_gated(root, "push", action, now)
+    return True
+
+
+def ambiguous_push(tokens, command):
+    """git push вне простой токенизации: внутри одного токена (кавычки,
+    вложенный shell) или в подстановке $()/``. Токены-аргументы echo — нет."""
+    if not GIT_PUSH_RE.search(command):
+        return False
+    for t in tokens:
+        if t not in ("git", "push") and "git push" in t:
+            return True
+    if "$(" in command or "`" in command:
+        return True
+    return False
+
+
 def main():
     try:
         event = json.loads(sys.stdin.read() or "{}")
@@ -273,9 +408,13 @@ def main():
         server, tool = parse_mcp(tool_name)
         cls, servers = mcp_class_and_servers(cfg, server, tool)
         if cls is None:
-            # заметка только при существующем gates-файле: без файла MCP не гейтится by design
-            if cfg and server and server not in servers:
-                audit(root, "NOTE", server, "сервер вне gates-файла — контур его не гейтит")
+            # заметки только при существующем gates-файле: без файла MCP не гейтится by design
+            if cfg and server:
+                if server not in servers:
+                    audit(root, "NOTE", server, "сервер вне gates-файла — контур его не гейтит")
+                else:
+                    audit(root, "NOTE", server,
+                          "инструмент «%s» не в gates-файле — рассинхрон имён?" % tool)
             return
         action = "%s %s" % (tool_name, json.dumps(tool_input if isinstance(tool_input, dict) else {},
                                                   sort_keys=True, ensure_ascii=False))
@@ -283,31 +422,34 @@ def main():
         return
 
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if not isinstance(command, str):
+    if not isinstance(command, str) or not command.strip():
         return
     tokens = tokenize(command)
     if tokens is None:
+        if GIT_PUSH_RE.search(command):
+            deny_reason(root, "push", command.strip(),
+                        "неоднозначная форма пуша (нетокенизируемая команда) — упрости до плоской.")
         return
-    for cls, patterns in shell_patterns(cfg).items():
+    cmd_dir = command_dir(event, tool_input, root)
+    patterns_by_class = shell_patterns(cfg, root)
+
+    if analyze_push(root, tokens, command, cmd_dir, now):
+        return
+
+    if ambiguous_push(tokens, command):
+        deny_reason(root, "push", command.strip(),
+                    "неоднозначная форма пуша (вложенный shell / подстановки / кавычки) — "
+                    "упрости команду до плоской и вернись к 🔒-карточке.")
+        return
+
+    for cls, patterns in patterns_by_class.items():
+        if cls == "push":
+            continue  # разобрано analyze_push
         for pattern in patterns:
             j = shell_match(tokens, pattern)
-            if j is None:
-                continue
-            action = command.strip()
-            if cls == "push":
-                refs = push_refs(tokens, j)
-                targets = forbidden_list(root)
-                branches = [r.split(":")[-1].lstrip("+") for r in refs]
-                if not any((":" in r or "/" in r) for r in refs):
-                    cur = current_branch(root)
-                    if cur:
-                        branches.append(cur)
-                hit = next((b for b in branches if b in targets), None)
-                if hit:
-                    handle_gated(root, cls, action, now, forbidden=hit)
-                    return
-            handle_gated(root, cls, action, now)
-            return
+            if j is not None:
+                handle_gated(root, cls, command.strip(), now)
+                return
 
 
 if __name__ == "__main__":

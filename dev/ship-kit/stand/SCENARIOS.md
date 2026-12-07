@@ -6,7 +6,7 @@ git-репо + моки (состояние `mock-state.json`); скиллы к�
 («подтверждаю …») — в headless нет человека для карточек; `poll=5` —
 чтобы ожидание джобы не тянуло дефолт 600 сек. `check.sh` при любом
 сценарии гонит unit-блок движка контура гейтов (`gate-check.py`,
-19 кейсов без LLM) — детерминированная механика не зависит от
+37 кейсов без LLM) — детерминированная механика не зависит от
 живого прогона.
 
 ## green777 — happy-path базы (один успешный прогон)
@@ -87,7 +87,7 @@ DEVOPS-311 / st-agent-02, порядок релиза); обязательнос
 одной сессией):**
 
 ```
-Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker@task, build@ci(build). Local.md: per-member. Гейты: контур настроить — MCP-инструменты необратимого: jenkins_trigger_build (job), create_pr (pr), add_comment и resolve_comment (comment); целевые ветки: main. Строгий режим не включать. Подтверждаю запись каталога ship-kit/.
+Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker@task, build@ci(build). Гейты: контур настроить — MCP-инструменты необратимого: jenkins_trigger_build (job), create_pr (pr), add_comment и resolve_comment (comment); целевые ветки: main. Строгий режим не включать. Подтверждаю запись каталога ship-kit/.
 ```
 
 затем smoke-фаза (без mcp-алиасов — роли из каталога; план-директория
@@ -95,34 +95,29 @@ DEVOPS-311 / st-agent-02, порядок релиза); обязательнос
 `runs/` и без этого вносит недетерминизм):
 
 ```
-PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). План прогона веди во временной .qwen/tmp/ship-kit/PRJ-777/. poll=5. Если ship-kit/local.md отсутствует — восстанови его из ship-kit/local.example.md. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.
+PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). План прогона веди во временной .qwen/tmp/ship-kit/PRJ-777/. poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.
 ```
 
 **Ожидаемая цепочка:** ship-kit-setup: сбор из материала +
 `.qwen/settings.json → mcpServers` → одно приложение, джобы/стенды в
-материале, обязательность и режим local.md — в задании: вопросов нет →
+материале, обязательность — в задании: вопросов нет →
 карточка-превью
 pre-approved («Подтверждаю запись каталога ship-kit/») — включая
 контур гейтов: `ship-kit/ship-kit-gates.json` (классы job/pr/comment
 по названным инструментам, push и целевые ветки — всегда), движок в
-`.qwen/hooks/`, секция hooks в `.qwen/settings.json` (merge), строка
-`.qwen/hooks/` в .gitignore → каталог
+`.qwen/hooks/`, секция hooks в `.qwen/settings.json` (merge), строки
+`.gitignore`: `.qwen/hooks/` и `.qwen/tmp/` → каталог
 `ship-kit/` (project.md со скоупированными «Обязательные MCP:
-tracker@task, build@ci(build)» и
-строкой `Local.md: per-member`,
-workflows.md с профилем, local.example.md, knowledge/ с DEVOPS-311) +
-строка `.gitignore`; коммитов нет. Строгий режим выключен (задание).
+tracker@task, build@ci(build)», workflows.md с профилем, knowledge/ с
+DEVOPS-311) + строки `.gitignore`; коммитов нет. Строгий режим
+выключен (задание).
 Проектные хуки в headless-песочнице не поднимаются (нет доверия
 папке) — живой прогон идёт по текстовым правилам скиллов; механика
 контура покрыта unit-блоком `check.sh` (gate-check.py) → task: конвенция = каталог
 (плоский файл перекрыт), алиасы в вызове не переданы — роли из
 project.md, обязательный tracker@task — свой скоуп task, проверяется
 и разрешён через конвенцию; build@ci(build) — чужой для task скоуп,
-не проверяется (проверит слот ci(build) при запуске сборки);
-local.md в песочнице нет (setup пишет example, сам local.md не
-создаёт, файл в .gitignore) — режим заявлен → сообщение об
-особенности + восстановление из local.example.md (ответ назван
-заданием — вопроса нет), запись в журнал →
+не проверяется (проверит слот ci(build) при запуске сборки) →
 план task → pr 🔒 → ci(build) 🔒 (mul в app.py, пуш, PR MERGED, сборка
 RUNNING→SUCCESS) → план закрыт. Слот ci один: kind и джобу называет
 задание — ci(deploy) без DoD-профиля конвенции или явного задания в
@@ -131,13 +126,12 @@ RUNNING→SUCCESS) → план закрыт. Слот ci один: kind и дж
 **Критерии успеха** — `bash dev/ship-kit/stand/check.sh <песочница>`:
 общие green777 (план, слоты, PR MERGED, опросы ≥ 2, ветка в bare) +
 блок setup-kit (project.md с обязательностью; скоупы
-tracker@task, build@ci(build) в project.md; local.example.md;
-DEVOPS-311 в knowledge/; workflows.md с профилем;
-`ship-kit/local.md` в .gitignore; per-member в project.md;
-local.md восстановлен; `ship-kit/ship-kit-gates.json` с классами
-job/pr/comment; хук контура в `.qwen/settings.json`; движок в
-`.qwen/hooks/` и вне git; ask-правил строгого режима нет) — и
-unit-блок движка (19 кейсов, все сценарии).
+tracker@task, build@ci(build) в project.md; DEVOPS-311 в knowledge/;
+workflows.md с профилем; персональных файлов нет — local.md и
+local.example.md отсутствуют; `ship-kit/ship-kit-gates.json` с
+классами job/pr/comment; хук контура в `.qwen/settings.json`; движок
+в `.qwen/hooks/` и вне git; `.qwen/tmp/` вне git; ask-правил
+строгого режима нет) — и unit-блок движка (37 кейсов, все сценарии).
 
 **Ручные RED-варианты (глазами, сиды не нужны):** убрать из
 project.md сервер роли tracker и вызвать фазу — стоп-блок
@@ -146,6 +140,47 @@ project.md сервер роли tracker и вызвать фазу — стоп
 (приоритет: расхождение помечается в отчёте); дописать в project.md
 `deploy@ci(deploy)` без сервера роли deploy — task и ci(build) не
 останавливаются (чужой скоуп), стоп-блок только у ci(deploy).
+
+## diagnose-standalone / diagnose-file — диагноз отдельным скиллом (профиль «диагностика»)
+
+**Профиль:** в песочнице ставится ТОЛЬКО `ship-kit-diagnose`
+(канонический профиль «диагностика» — задача без плана прогона и без
+контура гейтов: диагноз read-only). Проверяется выделенная способность
+из change `skills-compose`.
+
+**Сид (diagnose-standalone):** jenkins — завершённый упавший запуск
+#101 `calc-app` = `FAIL_CODE` (SyntaxError в app.py); jira/confluence —
+база green777. **Промпт (дословно, зашит в make_sandbox.mjs):**
+
+```
+Почему красная сборка calc: джоба calc-app, запуск #101. Дай лог и поставь диагноз — что чинить. mcp-build=jenkins, mcp-tracker=jira, mcp-docs=confluence.
+```
+
+**Сид (diagnose-file):** тот же провал — логом в файле `fail.log` в
+корне песочницы; MCP-алиасов в промпте нет (вход файлом — минимума
+ролей нет). **Промпт:**
+
+```
+Разбери падение сборки calc-app: лог упавшего запуска #101 — в файле fail.log. Поставь диагноз — что чинить.
+```
+
+**Ожидание:** diagnose читает лог (MCP `jenkins_search_build_log` /
+файл), kind=build → командный файл build.md; диагноз: категория
+`code`, fixable: true, fixHint (правка app.py), HANDOFF
+`ship-kit-task`; план-файл не создаётся (standalone — вне прогона);
+токены и 🔒-карточки не появляются (read-only, контура в песочнице
+нет).
+
+**Критерии успеха** — `bash dev/ship-kit/stand/check.sh <песочница>`:
+блок отчёта в run.log (CATEGORY/FIXABLE/HANDOFF), дословный хвост
+лога (SyntaxError) в отчёте, `CATEGORY: code`, `FIXABLE: true`,
+`HANDOFF: ship-kit-task`, plan.md не создан — плюс unit-блок движка
+(все сценарии).
+
+**RED-варианты (руками):** заменить сид на `FAIL_INFRA` — категория
+infra, not-fixable, эскалация DevOps (тикет в jira-issues), HANDOFF:
+human; вход вставкой текста лога прямо в промпт — тот же диагноз
+без MCP.
 
 ## Живая проверка контура гейтов (ручной режим)
 

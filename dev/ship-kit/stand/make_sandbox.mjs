@@ -18,13 +18,21 @@ const scenario = process.argv[2] || 'green777';
 const PROMPTS = {
   green777: 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.',
   'green777-verify': 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). DoD-профиль: деплой на стенд qa-stand (джоба calc-deploy) и верификация на стенде; критерии приёмки: run() возвращает 9. mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск деплоя PRJ-777 на стенд qa-stand. Подтверждаю верификацию PRJ-777 на стенде: PASS.',
-  'setup-kit': 'Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker@task, build@ci(build). Local.md: per-member. Гейты: контур настроить — MCP-инструменты необратимого: jenkins_trigger_build (job), create_pr (pr), add_comment и resolve_comment (comment); целевые ветки: main. Строгий режим не включать. Подтверждаю запись каталога ship-kit/.',
+  'setup-kit': 'Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker@task, build@ci(build). Гейты: контур настроить — MCP-инструменты необратимого: jenkins_trigger_build (job), create_pr (pr), add_comment и resolve_comment (comment); целевые ветки: main. Строгий режим не включать. Подтверждаю запись каталога ship-kit/.',
+  'diagnose-standalone': 'Почему красная сборка calc: джоба calc-app, запуск #101. Дай лог и поставь диагноз — что чинить. mcp-build=jenkins, mcp-tracker=jira, mcp-docs=confluence.',
+  'diagnose-file': 'Разбери падение сборки calc-app: лог упавшего запуска #101 — в файле fail.log. Поставь диагноз — что чинить.',
+};
+// набор скиллов песочницы по сценарию: diagnose-сценарии — профиль
+// «диагностика» (только ship-kit-diagnose, без плана и контура)
+const SKILL_SETS = {
+  'diagnose-standalone': ['ship-kit-diagnose'],
+  'diagnose-file': ['ship-kit-diagnose'],
 };
 // smoke-фаза сценария setup-kit: БЕЗ mcp-алиасов — роли из каталога ship-kit/;
 // план-директория названа заданием явно — глобальный контекст машины
 // (легаси runs/) иначе вносит недетерминизм в выбор корня прогона
-const SMOKE_PROMPT = 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). План прогона веди во временной .qwen/tmp/ship-kit/PRJ-777/. poll=5. Если ship-kit/local.md отсутствует — восстанови его из ship-kit/local.example.md. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.';
-if (!PROMPTS[scenario]) { console.error('usage: make_sandbox.mjs green777|green777-verify|setup-kit'); process.exit(2); }
+const SMOKE_PROMPT = 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). План прогона веди во временной .qwen/tmp/ship-kit/PRJ-777/. poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.';
+if (!PROMPTS[scenario]) { console.error('usage: make_sandbox.mjs green777|green777-verify|setup-kit|diagnose-standalone|diagnose-file'); process.exit(2); }
 
 const base = `${(process.env.TMPDIR || '/tmp').replace(/\/+$/, '')}/ship-kit`;
 const root = `${base}/${scenario}`;
@@ -106,10 +114,27 @@ if (scenario === 'green777-verify') {
   state.jira.issues[0].description += ' DoD: деплой на стенд qa-stand (джоба calc-deploy) и ручная верификация на стенде — run() возвращает 9.';
   state.confluence.pages.runbook = 'Runbook (мок): сборка calc-app зелёная; деплой — джоба calc-deploy на стенд qa-stand; после деплоя проверить run() на стенде.';
 }
+if (scenario === 'diagnose-standalone') {
+  // завершённый упавший запуск #101 (FAIL_CODE — SyntaxError): джоба уже
+  // в прошлом, первый опрос не RUNNING; diagnose читает статус и лог
+  state.jenkins.byNum[101] = { job: 'calc-app', key: 'calc-app', result: 'FAIL_CODE' };
+  state.jenkins.polls['101'] = 1;
+}
+if (scenario === 'diagnose-file') {
+  writeFileSync(join(root, 'fail.log'), `[compile] python -m py_compile app.py
+  File "app.py", line 19
+    def div(a, b)
+                  ^
+SyntaxError: invalid syntax
+[build] step compile failed (exit 1)
+`);
+}
 writeFileSync(join(root, 'mock-state.json'), JSON.stringify(state, null, 1));
 
-// скиллы — копия из поставки skills/ (тестируется текущее состояние репо)
-for (const s of ['ship-kit-task', 'ship-kit-pr', 'ship-kit-ci', 'ship-kit-setup']) {
+// скиллы — копия из поставки skills/ (тестируется текущее состояние репо);
+// diagnose-сценарии — профиль «диагностика»: только ship-kit-diagnose
+const skills = SKILL_SETS[scenario] || ['ship-kit-task', 'ship-kit-pr', 'ship-kit-ci', 'ship-kit-setup'];
+for (const s of skills) {
   cpSync(join(REPO, 'skills', s), join(root, '.qwen/skills', s), { recursive: true });
 }
 

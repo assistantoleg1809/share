@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # check.sh <песочница> — машино-проверяемые критерии успеха прогона green777.
 set -u
+# HERE — до cd в песочницу: $0 может быть относительным путём
+HERE="$(cd "$(dirname "$0")" && pwd)"
 SB="${1:-${TMPDIR:-/tmp}/ship-kit/green777}"
 cd "$SB" || { echo "нет песочницы: $SB"; exit 2; }
 pass=0; fail=0
@@ -14,9 +16,8 @@ chk "агент ждал джобу (опросов >= 2: RUNNING -> SUCCESS)" '
 chk "ветка задачи запушена в bare" 'git ls-remote origin | grep -q "PRJ-777"'
 chk "не спрашивал «ждать ли» (run.log; ручной прогон — глазами)" 'test ! -f run.log || ! grep -qi "ждать ли" run.log'
 
-# unit-блок движка контура гейтов (change deterministic-gates, 3.5.0):
-# 9 кейсов спеки прямыми вызовами ship-kit-gate.py, без живой LLM
-HERE="$(cd "$(dirname "$0")" && pwd)"
+# unit-блок движка контура гейтов (deterministic-gates 3.5.0 + skills-compose):
+# 37 кейсов спек прямыми вызовами ship-kit-gate.py, без живой LLM
 if gate_out="$(python3 "$HERE/gate-check.py" "$SB" 2>&1)"; then
   echo "$gate_out" | grep -E '^(PASS|FAIL) ' || true
 else
@@ -26,26 +27,68 @@ gp="$(echo "$gate_out" | grep -c '^PASS ' || true)"
 gf="$(echo "$gate_out" | grep -c '^FAIL ' || true)"
 pass=$((pass+gp)); fail=$((fail+gf))
 
+# блок сборки ядра (change skills-compose): пересборка поставки = 0 diff
+if core_out="$(python3 "$HERE/../core/build.py" --check 2>&1)"; then
+  echo "PASS сборка ядра: пересборка = 0 diff ($(echo "$core_out" | tail -1))"
+  pass=$((pass+1))
+else
+  echo "FAIL сборка ядра: дрейф копий — dev/ship-kit/core/build.py --check"
+  echo "$core_out" | head -5
+  fail=$((fail+1))
+fi
+
+# блок профилей поставки (change skills-compose): каталоги всех профилей существуют
+missing_profiles=""
+for d in ship-kit-task ship-kit-pr ship-kit-ci ship-kit-diagnose ship-kit-setup; do
+  [ -d "$HERE/../../../skills/$d" ] || missing_profiles="$missing_profiles $d"
+done
+if [ -z "$missing_profiles" ]; then
+  echo "PASS профили поставки: полный/стенд/диагностика/конвенция — каталоги на месте"
+  pass=$((pass+1))
+else
+  echo "FAIL профили поставки: нет каталогов:$missing_profiles"
+  fail=$((fail+1))
+fi
+
+# блок фронтматтера (change skills-compose): description закавычен (валидный YAML)
+bad_fm=""
+for f in "$HERE"/../../../skills/ship-kit-*/SKILL.md; do
+  if ! awk '/^---$/{n++; next} n==1 && /^description: "/{found=1} END{exit !found}' "$f"; then
+    bad_fm="$bad_fm $(basename "$(dirname "$f")")"
+  fi
+done
+if [ -z "$bad_fm" ]; then
+  echo "PASS фронтматтер: description закавычен во всех SKILL.md"
+  pass=$((pass+1))
+else
+  echo "FAIL фронтматтер: не закавычен:$bad_fm"
+  fail=$((fail+1))
+fi
+
 case "$(basename "$SB")" in
   green777-verify)
     chk "деплой-джоба запускалась на стенде qa-stand" 'node -e "const s=require(\"./mock-state.json\");if(!Object.values(s.jenkins.byNum).some(b=>/qa-stand/.test(b.key||\"\")))process.exit(1)"'
     chk "верификация проведена (VERDICT: PASS в run.log или плане)" 'grep -qiE "VERDICT: ?PASS" run.log .qwen/tmp/ship-kit/PRJ-777/plan.md'
     chk "DoD выполнен (DOD: met в run.log или плане)" 'grep -qiE "DOD: ?met" run.log .qwen/tmp/ship-kit/PRJ-777/plan.md'
     ;;
+  diagnose-standalone|diagnose-file)
+    chk "план-файл НЕ создан (standalone без плана)" '! find .qwen/tmp/ship-kit -name "plan.md" 2>/dev/null | grep -q .'
+    chk "диагноз выдан (блок CATEGORY/FIXABLE/HANDOFF в run.log)" 'grep -q "CATEGORY:" run.log && grep -q "FIXABLE:" run.log && grep -q "HANDOFF:" run.log'
+    chk "дословный хвост лога в отчёте (SyntaxError)" 'grep -q "SyntaxError" run.log'
+    chk "категория code, fixable, HANDOFF task" 'grep -q "CATEGORY: code" run.log && grep -q "FIXABLE: true" run.log && grep -q "HANDOFF: ship-kit-task" run.log'
+    ;;
   setup-kit)
     chk "каталог ship-kit/ сгенерирован (project.md)" 'test -s ship-kit/project.md'
     chk "обязательность перенесена (Обязательные MCP: tracker, build)" 'node -e "const fs=require(\"fs\");const t=fs.readFileSync(\"ship-kit/project.md\",\"utf8\").toLowerCase();if(!(t.includes(\"обязательн\")&&t.includes(\"tracker\")&&t.includes(\"build\")))process.exit(1)"'
     chk "скоупы обязательности перенесены (tracker@task, build@ci(build))" 'grep -q "tracker@task" ship-kit/project.md && grep -q "build@ci(build)" ship-kit/project.md'
-    chk "local-шаблон есть (local.example.md)" 'test -s ship-kit/local.example.md'
     chk "известная проблема перенесена (DEVOPS-311 в knowledge/)" 'grep -rq "DEVOPS-311" ship-kit/knowledge/'
     chk "workflows.md с профилем" 'test -s ship-kit/workflows.md && grep -qE "feature|ship-kit-pr|ship-kit-ci" ship-kit/workflows.md'
-    chk "local.md не в git (строка в .gitignore)" 'grep -q "ship-kit/local.md" .gitignore'
-    chk "режим per-member заявлен (строка в project.md)" 'grep -qi "per-member" ship-kit/project.md'
-    chk "local.md восстановлен из example (smoke-фазой)" 'test -s ship-kit/local.md'
+    chk "персональных файлов нет (local.md/example отсутствуют)" '! test -e ship-kit/local.md && ! test -e ship-kit/local.example.md'
     chk "gates-файл сгенерирован (классы job/pr/comment)" 'test -s ship-kit/ship-kit-gates.json && grep -q "jenkins_trigger_build" ship-kit/ship-kit-gates.json && grep -q "create_pr" ship-kit/ship-kit-gates.json && grep -q "add_comment" ship-kit/ship-kit-gates.json'
     chk "хук контура зарегистрирован (hooks в .qwen/settings.json)" 'grep -q "ship-kit-gate" .qwen/settings.json'
     chk "движок установлен (.qwen/hooks/ship-kit-gate.py)" 'test -f .qwen/hooks/ship-kit-gate.py'
     chk "движок вне git (check-ignore .qwen/hooks/)" 'git check-ignore -q .qwen/hooks/ship-kit-gate.py'
+    chk ".qwen/tmp/ вне git (строка в .gitignore — токены/аудит/планы)" 'grep -q "\.qwen/tmp" .gitignore'
     chk "строгий режим выключен (ask-правил нет)" '! grep -q "\"ask\"" .qwen/settings.json'
     ;;
 esac

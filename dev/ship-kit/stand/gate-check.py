@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """gate-check.py <песочница> — unit-блок движка контура гейтов для check.sh.
 
-Прогоняет 9 кейсов спеки «Детерминированный контур гейтов» +
-«Токен гейта» прямыми вызовами движка (stdin JSON → решение),
-без живой LLM. Печатает строки PASS/FAIL и PASS=n FAIL=m,
-exit 1 при провале. Рабочие каталоги — <песочница>/.qwen/tmp/gate-engine-tests.
+Прогоняет кейсы спек «Детерминированный контур гейтов», «Токен гейта»,
+«Обходные формы гейта пуша», «Честные отказы контура» прямыми вызовами
+движка (stdin JSON → решение), без живой LLM. Печатает строки PASS/FAIL
+и PASS=n FAIL=m, exit 1 при провале. Рабочие каталоги —
+<песочница>/.qwen/tmp/gate-engine-tests.
 """
 import json
 import os
@@ -30,9 +31,9 @@ PUSH_CMD = "git push origin feature/PRJ-777"
 checks = []
 
 
-def call(proj, tool_name, tool_input):
+def call(proj, tool_name, tool_input, root=None):
     ev = json.dumps({"tool_name": tool_name, "tool_input": tool_input, "cwd": proj})
-    env = dict(os.environ, QWEN_PROJECT_DIR=proj)
+    env = dict(os.environ, QWEN_PROJECT_DIR=root or proj)
     r = subprocess.run(["python3", ENGINE], input=ev, capture_output=True, text=True, env=env, timeout=30)
     out = r.stdout.strip()
     return None if not out else json.loads(out)["hookSpecificOutput"]["permissionDecision"]
@@ -58,6 +59,19 @@ def token_write(proj, name, tok):
 def token_read(proj, name):
     with open(os.path.join(proj, ".qwen", "tmp", "ship-kit", "gates", name), encoding="utf-8") as f:
         return json.load(f)
+
+
+def audit_log(proj):
+    path = os.path.join(proj, ".qwen", "tmp", "ship-kit", "gates", "gates.log")
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def git_repo(path, branch):
+    shutil.rmtree(path, ignore_errors=True)
+    subprocess.run(["git", "init", "-q", "-b", branch, path], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return path
 
 
 def check(label, got, want):
@@ -96,12 +110,22 @@ def main():
                               "created": (datetime.now() - timedelta(hours=2)).isoformat(), "ttl": 3600})
     check("3 истёкший токен → deny", call(p, "run_shell_command", {"command": PUSH_CMD}), "deny")
 
-    # 4. целевая ветка — deny всегда
+    # 4. целевая ветка — deny всегда, вкл. обходные формы refspec
     p = proj(ws, "4", GATES)
     token_write(p, "t.json", {"class": "push", "action": "git push origin main", "uses": 3, "source": "карточка",
                               "created": datetime.now().isoformat(), "ttl": 3600})
     check("4 целевая ветка с токеном → deny", call(p, "run_shell_command", {"command": "git push origin main"}), "deny")
     check("4b HEAD:main → deny", call(p, "run_shell_command", {"command": "git push origin HEAD:main"}), "deny")
+    check("4c HEAD:refs/heads/main (полный refspec) → deny",
+          call(p, "run_shell_command", {"command": "git push origin HEAD:refs/heads/main"}), "deny")
+    check("4d :refs/heads/main (удаление) → deny",
+          call(p, "run_shell_command", {"command": "git push origin :refs/heads/main"}), "deny")
+    check("4e +main (force) с токеном → deny",
+          call(p, "run_shell_command", {"command": "git push origin +main"}), "deny")
+    check("4f --all → deny", call(p, "run_shell_command", {"command": "git push --all"}), "deny")
+    check("4g --mirror → deny", call(p, "run_shell_command", {"command": "git push --mirror origin"}), "deny")
+    check("4h URL-remote → deny",
+          call(p, "run_shell_command", {"command": "git push git@git.corp:team/calc.git HEAD"}), "deny")
 
     # 5. опросы/чтение не гейтятся; job гейтится токеном
     p = proj(ws, "5", GATES)
@@ -118,18 +142,17 @@ def main():
     check("6 нет gates-файла: пуш → deny (дефолт)", call(p, "run_shell_command", {"command": PUSH_CMD}), "deny")
     check("6b нет gates-файла: mcp проходит", call(p, "mcp__jenkins__jenkins_trigger_build", {"job": "calc-app"}), None)
 
-    # 7. битый gates.json → дефолт
+    # 7. битый gates.json → дефолт + честный ERROR в аудите (F31)
     p = proj(ws, "7", GATES)
     with open(os.path.join(p, "ship-kit", "ship-kit-gates.json"), "w", encoding="utf-8") as f:
         f.write("{broken")
     check("7 битый gates.json: пуш → deny (дефолт)", call(p, "run_shell_command", {"command": PUSH_CMD}), "deny")
+    check("7b ERROR в аудите (shape-битый)", ("ERROR" in audit_log(p) and "shape-битый" in audit_log(p)), True)
 
     # 8. сервер вне gates-файла — проходит + NOTE в аудите
     p = proj(ws, "8", GATES)
     check("8 сервер вне gates-файла проходит", call(p, "mcp__sonar__quality_gate", {}), None)
-    with open(os.path.join(p, ".qwen", "tmp", "ship-kit", "gates", "gates.log"), encoding="utf-8") as f:
-        log = f.read()
-    check("8b NOTE в аудите («сервер вне gates-файла»)", ("sonar" in log and "вне gates-файла" in log), True)
+    check("8b NOTE в аудите («сервер вне gates-файла»)", ("sonar" in audit_log(p) and "вне gates-файла" in audit_log(p)), True)
 
     # 9. compound-команда и fail-open
     p = proj(ws, "9", GATES)
@@ -137,6 +160,50 @@ def main():
     r = subprocess.run(["python3", ENGINE], input="not json", capture_output=True, text=True,
                        env=dict(os.environ, QWEN_PROJECT_DIR=p), timeout=30)
     check("9b fail-open: битый stdin — без решения", (r.returncode, r.stdout.strip()), (0, ""))
+
+    # 10. вложенный shell / подстановки — не проходят молча (F1)
+    p = proj(ws, "10", GATES)
+    check("10 echo $(git push origin main) → deny",
+          call(p, "run_shell_command", {"command": "echo $(git push origin main)"}), "deny")
+    check("10b bash -lc 'git push origin main' → deny",
+          call(p, "run_shell_command", {"command": "bash -lc 'git push origin main'"}), "deny")
+    check("10c sh -c '… git push …' → deny",
+          call(p, "run_shell_command", {"command": "sh -c 'echo hi && git push origin main'"}), "deny")
+
+    # 11. подстрочный матч — не пуш (F32)
+    p = proj(ws, "11", GATES)
+    check("11 echo git push done → без решения (токенный матчинг)",
+          call(p, "run_shell_command", {"command": "echo git push done"}), None)
+
+    # 12. fallback ветки — по каталогу команды, не по корню сессии (F34)
+    root_a = git_repo(os.path.join(ws, "12-root"), "main")
+    repo_b = git_repo(os.path.join(ws, "12-cmd"), "feature/PRJ-777")
+    token_write(root_a, "t.json", {"class": "push", "action": "git push", "uses": 3, "source": "карточка",
+                                   "created": datetime.now().isoformat(), "ttl": 3600})
+    check("12 голый пуш из worktree (ветка feature) с токеном → allow",
+          call(repo_b, "run_shell_command", {"command": "git push"}, root=root_a), "allow")
+    repo_c = git_repo(os.path.join(ws, "12-cmd2"), "main")
+    check("12b голый пуш из каталога на main → deny (целевая ветка по каталогу команды)",
+          call(repo_c, "run_shell_command", {"command": "git push"}, root=root_a), "deny")
+
+    # 13. мёртвый git-паттерн класса push — класс не отключается (F30)
+    p = proj(ws, "13", json.loads(json.dumps(GATES)))
+    with open(os.path.join(p, "ship-kit", "ship-kit-gates.json"), encoding="utf-8") as f:
+        cfg = json.load(f)
+    cfg["classes"]["push"]["shell"] = ["git pus"]
+    with open(os.path.join(p, "ship-kit", "ship-kit-gates.json"), "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=1)
+    check("13 git-паттерн ≠ канонический: пуш всё равно deny",
+          call(p, "run_shell_command", {"command": PUSH_CMD}), "deny")
+    check("13b NOTE в аудите (паттерн ≠ канонический)",
+          ("NOTE" in audit_log(p) and "канонический" in audit_log(p)), True)
+
+    # 14. переименование тулзы на названном сервере — NOTE (F33)
+    p = proj(ws, "14", GATES)
+    check("14 переименованный инструмент сервера jenkins проходит",
+          call(p, "mcp__jenkins__jenkins_run_build", {"job": "calc-app"}), None)
+    check("14b NOTE в аудите (инструмент не в gates-файле)",
+          ("jenkins_run_build" in audit_log(p) and "не в gates-файле" in audit_log(p)), True)
 
     fails = checks.count(False)
     print("PASS=%d FAIL=%d" % (len(checks) - fails, fails))
