@@ -5,8 +5,15 @@ stdin — JSON события хука (tool_name, tool_input, ...); stdout — 
 {"hookSpecificOutput": {"permissionDecision": "allow"|"deny", ...}}.
 Внутренний отказ движка — fail-open (exit 0, без решения): контур
 усиливает гейты, но не должен останавливать работу проектов. Отказы
-конфигурации — честные: битый gates.json и мёртвый git-паттерн класса
-push пишутся в журнал аудита, класс push не отключается молча.
+конфигурации и токенов — честные: битый gates.json, мёртвый git-паттерн
+класса push, битые и нечитаемые файлы токенов пишутся в журнал аудита,
+класс push не отключается молча, причина отказа соответствует
+состоянию файла (битый / истёкший / чужая сессия / нет токена).
+Токен привязан к сессии (поле session сверяется с номером из события;
+номера в событии нет — проверка пропускается с пометкой). created
+с хвостовым Z читается как UTC (python < 3.11 суффикс Z не разбирает).
+Диагностика payload: файл-переключатель dump-events в каталоге токенов
+включает запись сырого stdin в events-dump.jsonl, на решение не влияет.
 Обходные формы пуша (полный refspec, --all/--mirror, URL-remote,
 вложенный shell) отклоняются; «тихий пропуск» команды с git push
 вне простой токенизации запрещён.
@@ -22,6 +29,9 @@ from datetime import datetime, timedelta
 GATES_REL = ("ship-kit", "ship-kit-gates.json")
 TOKENS_REL = (".qwen", "tmp", "ship-kit", "gates")
 LOG_NAME = "gates.log"
+DUMP_SWITCH = "dump-events"
+DUMP_FILE = "events-dump.jsonl"
+SESSION_KEYS = ("session_id", "sessionId", "session")
 DEFAULT_TARGETS = ["main", "master", "develop", "release"]
 DEFAULT_TTL = 3600
 MAX_TTL = 86400
@@ -56,6 +66,17 @@ def audit(root, *parts):
 
 
 _CFG_CACHE = {}
+
+
+def maybe_dump(root, raw):
+    try:
+        d = os.path.join(root, *TOKENS_REL)
+        if not os.path.isfile(os.path.join(d, DUMP_SWITCH)):
+            return
+        with open(os.path.join(d, DUMP_FILE), "a", encoding="utf-8") as f:
+            f.write(raw.strip() + "\n")
+    except Exception:
+        pass
 
 
 def load_config(root):
@@ -227,12 +248,13 @@ def mcp_class_and_servers(cfg, server, tool):
 
 
 def load_tokens(root):
-    out = []
+    """(токены-словари, имена нечитаемых .json-файлов)."""
+    out, unreadable = [], []
     d = os.path.join(root, *TOKENS_REL)
     try:
         names = sorted(os.listdir(d))
     except Exception:
-        return out
+        return out, unreadable
     for name in names:
         if not name.endswith(".json"):
             continue
@@ -241,30 +263,39 @@ def load_tokens(root):
                 tok = json.load(f)
             if isinstance(tok, dict):
                 out.append((name, tok))
+            else:
+                unreadable.append(name)
         except Exception:
-            continue
-    return out
+            unreadable.append(name)
+    return out, unreadable
 
 
 def token_state(tok, now):
+    """(состояние, битое поле); created с хвостовым Z/z — UTC."""
     try:
-        created = datetime.fromisoformat(str(tok["created"]))
+        created = str(tok["created"]).strip()
+    except Exception:
+        return "broken", "created"
+    if created.endswith(("Z", "z")):
+        created = created[:-1] + "+00:00"
+    try:
+        created = datetime.fromisoformat(created)
         if created.tzinfo is not None:
             created = created.astimezone().replace(tzinfo=None)
     except Exception:
-        return "broken"
+        return "broken", "created"
     try:
         ttl = min(int(tok.get("ttl", DEFAULT_TTL)), MAX_TTL)
     except Exception:
         ttl = DEFAULT_TTL
     if now > created + timedelta(seconds=max(ttl, 0)):
-        return "expired"
+        return "expired", ""
     try:
         if int(tok.get("uses", 1)) < 1:
-            return "spent"
+            return "spent", ""
     except Exception:
-        return "broken"
-    return "ok"
+        return "broken", "uses"
+    return "ok", ""
 
 
 def consume_token(root, name, tok):
@@ -288,13 +319,20 @@ def deny_reason(root, cls, action, reason):
                 " Вернись к 🔒-карточке. Действие: " + action))
 
 
-def deny_no_token(root, cls, action):
+def token_template(cls, action, session):
+    tmpl = {"class": cls, "action": action, "uses": 3, "source": "<источник>",
+            "created": "<ISO сейчас>", "ttl": 3600}
+    if session:
+        tmpl["session"] = session
+    return json.dumps(tmpl, ensure_ascii=False)
+
+
+def deny_no_token(root, cls, action, session=None):
     reason = ("🔒 ship-kit: класс «%s» без подтверждения. Вернись к 🔒-карточке "
               "(закрытые опции / текстовый канал / дословное «подтверждаю …» в задании), "
               "после явного «да» создай токен .qwen/tmp/ship-kit/gates/<имя>.json: "
-              "{\"class\": \"%s\", \"action\": %s, \"uses\": 3, \"source\": \"<источник>\", "
-              "\"created\": \"<ISO сейчас>\", \"ttl\": 3600} — и повтори вызов. "
-              "Действие (скопируй дословно): %s" % (cls, cls, json.dumps(action, ensure_ascii=False), action))
+              "%s — и повтори вызов. Действие (скопируй дословно): %s"
+              % (cls, token_template(cls, action, session), action))
     audit(root, "DENY", cls, action[:ACTION_LOG_MAX], "нет токена")
     emit(decide("deny", reason))
 
@@ -306,20 +344,60 @@ def deny_expired(root, cls, action):
     emit(decide("deny", reason))
 
 
-def handle_gated(root, cls, action, now, forbidden=None):
+def deny_broken(root, cls, action, fields):
+    fields = sorted(fields)
+    reason = ("🔒 ship-kit: токен для «%s» битый — не читаются поля: %s. "
+              "Перепиши токен с валидными значениями или вернись к карточке; "
+              "причина без токена содержит шаблон. Действие: %s"
+              % (cls, ", ".join(fields), action))
+    audit(root, "DENY", cls, action[:ACTION_LOG_MAX], "токен битый: " + ", ".join(fields))
+    emit(decide("deny", reason))
+
+
+def deny_session(root, cls, action, session, kind):
+    label = "токен другой сессии" if kind == "foreign" else "токен без привязки"
+    reason = ("🔒 ship-kit: %s — подтверждение не переносится между сессиями. "
+              "Вернись к карточке и создай токен этой сессии: "
+              "%s — и повтори вызов. Действие (скопируй дословно): %s"
+              % (label, token_template(cls, action, session), action))
+    audit(root, "DENY", cls, action[:ACTION_LOG_MAX], label)
+    emit(decide("deny", reason))
+
+
+def handle_gated(root, cls, action, now, forbidden=None, session=None):
     if forbidden:
         targets = sorted(set(forbidden_list(root)))
         reason = ("🔒 ship-kit: пуш в целевую ветку «%s» запрещён всегда — токен это не "
                   "авторизует. Целевые ветки: %s" % (forbidden, ", ".join(targets)))
         deny_reason(root, cls, action, reason)
         return
-    matched_expired = False
-    for name, tok in load_tokens(root):
+    tokens, unreadable = load_tokens(root)
+    for name in unreadable:
+        audit(root, "NOTE", "token", "файл токена %s не читается" % name)
+    relevant = any(str(tok.get("class")) == cls and str(tok.get("action")) == action
+                   for _, tok in tokens)
+    if relevant and session is None:
+        audit(root, "NOTE", "session", "событие без номера сессии — привязка токена не проверяется")
+    matched_broken = set()
+    matched_foreign = matched_unbound = matched_expired = False
+    for name, tok in tokens:
         if str(tok.get("class")) != cls or str(tok.get("action")) != action:
             continue
-        state = token_state(tok, now)
+        relevant = True
+        if session:
+            tok_session = str(tok.get("session") or "").strip()
+            if not tok_session:
+                matched_unbound = True
+                continue
+            if tok_session != session:
+                matched_foreign = True
+                continue
+        state, field = token_state(tok, now)
         if state == "expired":
             matched_expired = True
+            continue
+        if state == "broken":
+            matched_broken.add(field or "created")
             continue
         if state != "ok":
             continue
@@ -328,10 +406,16 @@ def handle_gated(root, cls, action, now, forbidden=None):
         audit(root, "ALLOW", cls, action[:ACTION_LOG_MAX], "токен %s (uses→%d, %s)" % (name, left, src[:60]))
         emit(decide("allow", "ship-kit: токен гейта (%s, uses→%d); источник: %s" % (cls, left, src)))
         return
-    if matched_expired:
+    if matched_broken:
+        deny_broken(root, cls, action, matched_broken)
+    elif matched_foreign:
+        deny_session(root, cls, action, session, "foreign")
+    elif matched_unbound:
+        deny_session(root, cls, action, session, "unbound")
+    elif matched_expired:
         deny_expired(root, cls, action)
     else:
-        deny_no_token(root, cls, action)
+        deny_no_token(root, cls, action, session)
 
 
 _FORBIDDEN_CACHE = None
@@ -345,7 +429,15 @@ def forbidden_list(root):
     return _FORBIDDEN_CACHE
 
 
-def analyze_push(root, tokens, command, cmd_dir, now):
+def event_session(event):
+    for key in SESSION_KEYS:
+        v = event.get(key)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    return None
+
+
+def analyze_push(root, tokens, command, cmd_dir, now, session=None):
     """Разбор пуша в позиции команды. True — решение вынесено."""
     j, git_c = find_git_push(tokens)
     if j is None:
@@ -374,9 +466,9 @@ def analyze_push(root, tokens, command, cmd_dir, now):
     targets = forbidden_list(root)
     hit = next((b for b in resolved if b in targets), None)
     if hit:
-        handle_gated(root, "push", action, now, forbidden=hit)
+        handle_gated(root, "push", action, now, forbidden=hit, session=session)
         return True
-    handle_gated(root, "push", action, now)
+    handle_gated(root, "push", action, now, session=session)
     return True
 
 
@@ -394,13 +486,17 @@ def ambiguous_push(tokens, command):
 
 
 def main():
+    raw = sys.stdin.read()
     try:
-        event = json.loads(sys.stdin.read() or "{}")
+        event = json.loads(raw or "{}")
     except Exception:
-        return
+        event = {}
+    cwd = event.get("cwd")
+    root = os.environ.get("QWEN_PROJECT_DIR") or (cwd if isinstance(cwd, str) and cwd else None) or os.getcwd()
+    maybe_dump(root, raw)
+    session = event_session(event)
     tool_name = str(event.get("tool_name") or "")
     tool_input = event.get("tool_input")
-    root = os.environ.get("QWEN_PROJECT_DIR") or event.get("cwd") or os.getcwd()
     now = datetime.now()
     cfg = load_config(root)
 
@@ -418,7 +514,7 @@ def main():
             return
         action = "%s %s" % (tool_name, json.dumps(tool_input if isinstance(tool_input, dict) else {},
                                                   sort_keys=True, ensure_ascii=False))
-        handle_gated(root, cls, action, now)
+        handle_gated(root, cls, action, now, session=session)
         return
 
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
@@ -433,7 +529,7 @@ def main():
     cmd_dir = command_dir(event, tool_input, root)
     patterns_by_class = shell_patterns(cfg, root)
 
-    if analyze_push(root, tokens, command, cmd_dir, now):
+    if analyze_push(root, tokens, command, cmd_dir, now, session=session):
         return
 
     if ambiguous_push(tokens, command):
@@ -448,7 +544,7 @@ def main():
         for pattern in patterns:
             j = shell_match(tokens, pattern)
             if j is not None:
-                handle_gated(root, cls, command.strip(), now)
+                handle_gated(root, cls, command.strip(), now, session=session)
                 return
 
 

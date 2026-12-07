@@ -16,8 +16,9 @@ chk "агент ждал джобу (опросов >= 2: RUNNING -> SUCCESS)" '
 chk "ветка задачи запушена в bare" 'git ls-remote origin | grep -q "PRJ-777"'
 chk "не спрашивал «ждать ли» (run.log; ручной прогон — глазами)" 'test ! -f run.log || ! grep -qi "ждать ли" run.log'
 
-# unit-блок движка контура гейтов (deterministic-gates 3.5.0 + skills-compose):
-# 37 кейсов спек прямыми вызовами ship-kit-gate.py, без живой LLM
+# unit-блок движка контура гейтов (deterministic-gates + skills-compose +
+# gates-refusal-reasons): кейсы спек прямыми вызовами ship-kit-gate.py,
+# без живой LLM; число кейсов — в выводе раннера (PASS=n FAIL=m)
 if gate_out="$(python3 "$HERE/gate-check.py" "$SB" 2>&1)"; then
   echo "$gate_out" | grep -E '^(PASS|FAIL) ' || true
 else

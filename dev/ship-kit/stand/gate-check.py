@@ -12,7 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 ENGINE = os.path.join(BASE, "..", "..", "..", "skills", "ship-kit-setup", "hooks", "ship-kit-gate.py")
@@ -31,8 +31,11 @@ PUSH_CMD = "git push origin feature/PRJ-777"
 checks = []
 
 
-def call(proj, tool_name, tool_input, root=None):
-    ev = json.dumps({"tool_name": tool_name, "tool_input": tool_input, "cwd": proj})
+def call(proj, tool_name, tool_input, root=None, session=None):
+    ev = {"tool_name": tool_name, "tool_input": tool_input, "cwd": proj}
+    if session:
+        ev["session_id"] = session
+    ev = json.dumps(ev)
     env = dict(os.environ, QWEN_PROJECT_DIR=root or proj)
     r = subprocess.run(["python3", ENGINE], input=ev, capture_output=True, text=True, env=env, timeout=30)
     out = r.stdout.strip()
@@ -204,6 +207,86 @@ def main():
           call(p, "mcp__jenkins__jenkins_run_build", {"job": "calc-app"}), None)
     check("14b NOTE в аудите (инструмент не в gates-файле)",
           ("jenkins_run_build" in audit_log(p) and "не в gates-файле" in audit_log(p)), True)
+
+    # 15. битый токен — причина отказа по состоянию файла, не «нет токена»
+    p = proj(ws, "15", GATES)
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+                              "created": "не-дата", "ttl": 3600})
+    check("15 битый created → deny", call(p, "run_shell_command", {"command": PUSH_CMD}), "deny")
+    log = audit_log(p)
+    check("15b причина в аудите: «токен битый», не «нет токена»",
+          ("токен битый" in log and "нет токена" not in log), True)
+
+    p = proj(ws, "15c", GATES)
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": "много", "source": "карточка",
+                              "created": datetime.now().isoformat(), "ttl": 3600})
+    check("15c uses не число → deny", call(p, "run_shell_command", {"command": PUSH_CMD}), "deny")
+    check("15d причина: «токен битый: uses»", "токен битый: uses" in audit_log(p), True)
+
+    p = proj(ws, "15e", GATES)
+    gd15 = os.path.join(p, ".qwen", "tmp", "ship-kit", "gates")
+    os.makedirs(gd15, exist_ok=True)
+    with open(os.path.join(gd15, "t.json"), "w", encoding="utf-8") as f:
+        f.write("{broken")
+    check("15e нечитаемый файл токена → deny «нет токена»",
+          call(p, "run_shell_command", {"command": PUSH_CMD}), "deny")
+    log = audit_log(p)
+    check("15f NOTE: файл t.json не читается", ("t.json" in log and "не читается" in log), True)
+
+    # 16. created с UTC-суффиксом Z — валидный токен (python < 3.11)
+    p = proj(ws, "16", GATES)
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+                              "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S") + "Z",
+                              "ttl": 3600})
+    check("16 created с Z → allow", call(p, "run_shell_command", {"command": PUSH_CMD}), "allow")
+    check("16b uses→2 (Z не сломал декремент)", token_read(p, "t.json")["uses"], 2)
+
+    # 16c. дамп-переключатель: сырые события пишутся, решение не меняется
+    p = proj(ws, "16c", GATES)
+    call(p, "run_shell_command", {"command": PUSH_CMD})
+    gd = os.path.join(p, ".qwen", "tmp", "ship-kit", "gates")
+    check("16c без переключателя файла дампа нет",
+          not os.path.isfile(os.path.join(gd, "events-dump.jsonl")), True)
+    open(os.path.join(gd, "dump-events"), "w").close()
+    r_with = call(p, "run_shell_command", {"command": PUSH_CMD})
+    with open(os.path.join(gd, "events-dump.jsonl"), encoding="utf-8") as f:
+        dump_lines = f.read().splitlines()
+    check("16d событие записано (строка с tool_name)",
+          (len(dump_lines) >= 1 and "tool_name" in dump_lines[-1]), True)
+    os.remove(os.path.join(gd, "dump-events"))
+    r_without = call(p, "run_shell_command", {"command": PUSH_CMD})
+    with open(os.path.join(gd, "events-dump.jsonl"), encoding="utf-8") as f:
+        dump_lines2 = f.read().splitlines()
+    check("16e решение не зависит от переключателя, записи без него нет",
+          (r_with == r_without and len(dump_lines2) == len(dump_lines)), True)
+
+    # 17. привязка токена к сессии (дыра осиротевших токенов)
+    p = proj(ws, "17", GATES)
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+                              "created": datetime.now().isoformat(), "ttl": 3600, "session": "sess-A"})
+    check("17 чужая сессия → deny", call(p, "run_shell_command", {"command": PUSH_CMD}, session="sess-B"), "deny")
+    check("17b uses чужого токена не тратится", token_read(p, "t.json")["uses"], 3)
+    check("17c причина: «токен другой сессии»", "токен другой сессии" in audit_log(p), True)
+
+    p = proj(ws, "17d", GATES)
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+                              "created": datetime.now().isoformat(), "ttl": 3600, "session": "sess-B"})
+    check("17d своя сессия → allow", call(p, "run_shell_command", {"command": PUSH_CMD}, session="sess-B"), "allow")
+    check("17e uses→2", token_read(p, "t.json")["uses"], 2)
+
+    p = proj(ws, "17f", GATES)
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+                              "created": datetime.now().isoformat(), "ttl": 3600})
+    check("17f событие без номера сессии → allow (привязка пропущена)",
+          call(p, "run_shell_command", {"command": PUSH_CMD}), "allow")
+    check("17g NOTE: привязка не проверяется", "привязка токена не проверяется" in audit_log(p), True)
+
+    p = proj(ws, "17h", GATES)
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+                              "created": datetime.now().isoformat(), "ttl": 3600})
+    check("17h токен без привязки при номере в событии → deny",
+          call(p, "run_shell_command", {"command": PUSH_CMD}, session="sess-B"), "deny")
+    check("17i причина: «токен без привязки»", "токен без привязки" in audit_log(p), True)
 
     fails = checks.count(False)
     print("PASS=%d FAIL=%d" % (len(checks) - fails, fails))
