@@ -51,7 +51,7 @@
 <body>
 <div class="wrap">
   <h1>ship-kit — прогон одним взглядом</h1>
-  <p class="sub">v3.2.0 · человек печатает два текста · всё необратимое — через 🔒-карточку · остальное идёт само · <b style="color:#b91c1c">✏ красное — stand-verify (3.1.0) · ✎ бордовое — setup-kit (3.2.0)</b></p>
+  <p class="sub">v5.0.0 · один скилл ship-kit — вызов «шип …» · человек печатает два текста · всё необратимое — через 🔒-карточку · остальное идёт само · <b style="color:#b91c1c">✏ красное — stand-verify (3.1.0) · ✎ бордовое — setup-kit (3.2.0)</b></p>
 
   <div class="legend">
     <span class="lg human">печатает человек</span>
@@ -73,7 +73,7 @@
   <div class="step">
     <span class="num">1 · старт</span>
     <div class="row">
-      <div class="card human"><b>/ship-kit-task PRJ-42</b><span>старт: задание; MCP — алиасами или конвенцией (каталог ship-kit/ · local.md)</span></div>
+      <div class="card human"><b>шип PRJ-42</b><span>старт: задание; MCP — алиасами или конвенцией (каталог ship-kit/ · local.md); слово фазы («шип пр», «шип билд», «шип деплой») называет фазу</span></div>
       <div class="card human"><b>продолжи PRJ-42</b><span>возврат: строка из отчёта «ДАЛЬШЕ»</span></div>
       <div class="card gate"><b>чек-лист / остаток плана → одно «да»</b><span>старт с профилем или внешними скиллами — весь порядок; «продолжи» — остаток; простой старт без внешних — без вопроса</span></div>
       <div class="card new"><b>✎2 ❌ обязательная роль не разрешена</b><span>Шаг-0, стоп-блок до работы: /mcp · settings.json → mcpServers · прописать в конвенцию (project.md / local.md); необязательные роли — «работай без него»</span></div>
@@ -124,7 +124,7 @@
     <div class="row">
       <div class="card new"><b>✏3 ручная QA — вопрос закрытыми опциями</b><span>PASS / FAIL / не могу проверить · критерии из задания/конвенции · дословный вердикт в задании = pre-approved; smoke-джоба — опция конвенции (🔒 карточка)</span></div>
       <div class="card new"><b>✏4 PASS → VERDICT: PASS · DOD: met</b><span>слот зелёный → план закрыт → предложение архивации — только при met или записанном отказе; вердикт привязан к деплою #N — новый деплой открывает verify заново</span></div>
-      <div class="card new"><b>✏5 FAIL → диагноз (verify.md)</b><span>код/конфиг — фикс веткой fix&lt;N&gt; + новый PR (после мержа тот же невозможен) → ci(deploy) → ci(verify) ×N · инфра/стенд — issues.md + эскалация DevOps</span></div>
+      <div class="card new"><b>✏5 FAIL → диагноз (diagnose-verify.md)</b><span>код/конфиг — фикс веткой fix&lt;N&gt; + новый PR (после мержа тот же невозможен) → ci(deploy) → ci(verify) ×N · инфра/стенд — issues.md + эскалация DevOps</span></div>
       <div class="card new"><b>✏6 «не могу проверить» → PENDING</b><span>слот остаётся открытым, прогон не закрыт (DOD: not-met) · пересказ агентом — не вердикт; skipped — записанный skip, не подменяет вердикт</span></div>
     </div>
   </div>
@@ -139,7 +139,7 @@
     classDef auto fill:#f0fdf4,stroke:#22c55e
     classDef new fill:#fef2f2,stroke:#ef4444
 
-    START(["/ship-kit-task PRJ-42"]):::human
+    START(["шип PRJ-42"]):::human
     RES(["продолжи PRJ-42"]):::human
     SETUP(["/ship-kit-setup: материалы любого формата → 🔒 карточка → каталог ship-kit/"]):::human
     MSTOP["✎ обязательная роль не разрешена → стоп-блок до работы"]:::new
@@ -163,7 +163,7 @@
     VMAN["✏ верификация: ручная QA — вопрос PASS / FAIL / не могу проверить (критерии из задания/конвенции)"]:::human
     VSMOKE["✏ smoke по конвенции: 🔒 карточка → джоба/локальная read-only команда"]:::gate
     VPASS(["✏ VERDICT: PASS · DOD: met → план закрыт → архивация (met / записанный отказ)"]):::auto
-    VFAIL["✏ FAIL → диагноз verify.md: код/конфиг — фикс fix&lt;N&gt; → новый PR (🔒 пуш+PR) → ci(deploy) → ci(verify) ×N"]:::auto
+    VFAIL["✏ FAIL → диагноз diagnose-verify.md: код/конфиг — фикс fix&lt;N&gt; → новый PR (🔒 пуш+PR) → ci(deploy) → ci(verify) ×N"]:::auto
     VESC["✏ инфра/стенд — issues.md + эскалация DevOps"]:::auto
     VPEN(["✏ «не могу проверить» → PENDING: слот открыт, DOD: not-met → ДАЛЬШЕ: продолжи PRJ-42"]):::auto
     DAL["ДАЛЬШЕ: продолжи PRJ-42"]:::auto

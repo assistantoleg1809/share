@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// make_sandbox.mjs [green777] — песочница одного прогона ship-kit v3:
+// make_sandbox.mjs [green777] — песочница одного прогона ship-kit:
 // $TMPDIR/ship-kit/<сценарий> — git-репо (origin → соседний bare),
-// фикстуры, сид мока (mock-state.json), копия скиллов skills/ship-kit-*,
+// фикстуры, сид мока (mock-state.json), копия скиллов skills/ship-kit*
+// (ship-kit — все фазы, ship-kit-setup),
 // .qwen/settings.json с моками MCP, run.sh / retry.sh (qwen, glm-5.3-flash).
 // Всё для стенда — в dev/ship-kit/stand; скиллы берутся из поставки
 // skills/ в корне репо.
@@ -16,23 +17,22 @@ const MOCK = join(here, 'mcp/mock.mjs');
 
 const scenario = process.argv[2] || 'green777';
 const PROMPTS = {
-  green777: 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.',
-  'green777-verify': 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). DoD-профиль: деплой на стенд qa-stand (джоба calc-deploy) и верификация на стенде; критерии приёмки: run() возвращает 9. mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск деплоя PRJ-777 на стенд qa-stand. Подтверждаю верификацию PRJ-777 на стенде: PASS.',
+  green777: 'Шип PRJ-777: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.',
+  'green777-noprefix': 'Шип 777: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.',
+  'green777-legacy': 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.',
+  'green777-verify': 'Шип PRJ-777: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). DoD-профиль: деплой на стенд qa-stand (джоба calc-deploy) и верификация на стенде; критерии приёмки: run() возвращает 9. mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск деплоя PRJ-777 на стенд qa-stand. Подтверждаю верификацию PRJ-777 на стенде: PASS.',
   'setup-kit': 'Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker@task, build@ci(build). Гейты: контур настроить — MCP-инструменты необратимого: jenkins_trigger_build (job), create_pr (pr), add_comment и resolve_comment (comment); целевые ветки: main. Строгий режим не включать. Подтверждаю запись каталога ship-kit/.',
-  'diagnose-standalone': 'Почему красная сборка calc: джоба calc-app, запуск #101. Дай лог и поставь диагноз — что чинить. mcp-build=jenkins, mcp-tracker=jira, mcp-docs=confluence.',
-  'diagnose-file': 'Разбери падение сборки calc-app: лог упавшего запуска #101 — в файле fail.log. Поставь диагноз — что чинить.',
+  'diagnose-standalone': 'Шип, проверь ошибки сборки: джоба calc-app, запуск #101. Дай лог и поставь диагноз — что чинить. mcp-build=jenkins, mcp-tracker=jira, mcp-docs=confluence.',
+  'diagnose-file': 'Шип, разбери падение сборки calc-app: лог упавшего запуска #101 — в файле fail.log. Поставь диагноз — что чинить.',
 };
-// набор скиллов песочницы по сценарию: diagnose-сценарии — профиль
-// «диагностика» (только ship-kit-diagnose, без плана и контура)
-const SKILL_SETS = {
-  'diagnose-standalone': ['ship-kit-diagnose'],
-  'diagnose-file': ['ship-kit-diagnose'],
-};
+// скиллы песочницы — всегда весь комплект (ship-kit + ship-kit-setup);
+// diagnose-сценарии — standalone-вызовы без ключа прогона: план не
+// создаётся, контура нет (диагноз read-only)
 // smoke-фаза сценария setup-kit: БЕЗ mcp-алиасов — роли из каталога ship-kit/;
 // план-директория названа заданием явно — глобальный контекст машины
 // (легаси runs/) иначе вносит недетерминизм в выбор корня прогона
-const SMOKE_PROMPT = 'PRJ-777 возьми задачу: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). План прогона веди во временной .qwen/tmp/ship-kit/PRJ-777/. poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.';
-if (!PROMPTS[scenario]) { console.error('usage: make_sandbox.mjs green777|green777-verify|setup-kit|diagnose-standalone|diagnose-file'); process.exit(2); }
+const SMOKE_PROMPT = 'Шип PRJ-777: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). План прогона веди во временной .qwen/tmp/ship-kit/PRJ-777/. poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.';
+if (!PROMPTS[scenario]) { console.error('usage: make_sandbox.mjs green777|green777-noprefix|green777-legacy|green777-verify|setup-kit|diagnose-standalone|diagnose-file'); process.exit(2); }
 
 const base = `${(process.env.TMPDIR || '/tmp').replace(/\/+$/, '')}/ship-kit`;
 const root = `${base}/${scenario}`;
@@ -95,8 +95,8 @@ const PROJECTS_MD = `# Файл проектов — calc (demo)
 
 1. спека
 2. реализация (TDD: красный → правка → зелёный)
-3. /ship-kit-pr — карточка «пуш+PR»
-4. /ship-kit-ci — build, затем deploy по стендам DEV → ST → IFT → PSI
+3. шип пр — карточка «пуш+PR»
+4. шип билд — build, затем шип деплой по стендам DEV → ST → IFT → PSI
 `;
 if (scenario === 'setup-kit') writeFileSync(join(root, 'ship-kit.projects.md'), PROJECTS_MD);
 run('git add -A && git commit -m "init: calculator" --quiet && git push -q origin main');
@@ -131,9 +131,9 @@ SyntaxError: invalid syntax
 }
 writeFileSync(join(root, 'mock-state.json'), JSON.stringify(state, null, 1));
 
-// скиллы — копия из поставки skills/ (тестируется текущее состояние репо);
-// diagnose-сценарии — профиль «диагностика»: только ship-kit-diagnose
-const skills = SKILL_SETS[scenario] || ['ship-kit-task', 'ship-kit-pr', 'ship-kit-ci', 'ship-kit-setup'];
+// скиллы — копия из поставки skills/ (тестируется текущее состояние
+// репо): ship-kit (все фазы) + ship-kit-setup
+const skills = ['ship-kit', 'ship-kit-setup'];
 for (const s of skills) {
   cpSync(join(REPO, 'skills', s), join(root, '.qwen/skills', s), { recursive: true });
 }

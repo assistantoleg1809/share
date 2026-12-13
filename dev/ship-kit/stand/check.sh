@@ -38,22 +38,26 @@ else
   fail=$((fail+1))
 fi
 
-# блок профилей поставки (change skills-compose): каталоги всех профилей существуют
+# блок профилей поставки: каталоги профилей (полный/конвенция) и
+# фазовые файлы скилла ship-kit существуют
 missing_profiles=""
-for d in ship-kit-task ship-kit-pr ship-kit-ci ship-kit-diagnose ship-kit-setup; do
+for d in ship-kit ship-kit-setup; do
   [ -d "$HERE/../../../skills/$d" ] || missing_profiles="$missing_profiles $d"
 done
+for f in SKILL.md reference.md task.md pr.md ci.md ci-verify.md diagnose.md diagnose-build.md diagnose-deploy.md diagnose-verify.md; do
+  [ -s "$HERE/../../../skills/ship-kit/$f" ] || missing_profiles="$missing_profiles ship-kit/$f"
+done
 if [ -z "$missing_profiles" ]; then
-  echo "PASS профили поставки: полный/стенд/диагностика/конвенция — каталоги на месте"
+  echo "PASS профили поставки: полный/конвенция — каталоги и фазовые файлы на месте"
   pass=$((pass+1))
 else
-  echo "FAIL профили поставки: нет каталогов:$missing_profiles"
+  echo "FAIL профили поставки: нет:$missing_profiles"
   fail=$((fail+1))
 fi
 
-# блок фронтматтера (change skills-compose): description закавычен (валидный YAML)
+# блок фронтматтера: description закавычен (валидный YAML)
 bad_fm=""
-for f in "$HERE"/../../../skills/ship-kit-*/SKILL.md; do
+for f in "$HERE"/../../../skills/ship-kit*/SKILL.md; do
   if ! awk '/^---$/{n++; next} n==1 && /^description: "/{found=1} END{exit !found}' "$f"; then
     bad_fm="$bad_fm $(basename "$(dirname "$f")")"
   fi
@@ -76,14 +80,14 @@ case "$(basename "$SB")" in
     chk "план-файл НЕ создан (standalone без плана)" '! find .qwen/tmp/ship-kit -name "plan.md" 2>/dev/null | grep -q .'
     chk "диагноз выдан (блок CATEGORY/FIXABLE/HANDOFF в run.log)" 'grep -q "CATEGORY:" run.log && grep -q "FIXABLE:" run.log && grep -q "HANDOFF:" run.log'
     chk "дословный хвост лога в отчёте (SyntaxError)" 'grep -q "SyntaxError" run.log'
-    chk "категория code, fixable, HANDOFF task" 'grep -q "CATEGORY: code" run.log && grep -q "FIXABLE: true" run.log && grep -q "HANDOFF: ship-kit-task" run.log'
+    chk "категория code, fixable, HANDOFF task" 'grep -q "CATEGORY: code" run.log && grep -q "FIXABLE: true" run.log && grep -q "HANDOFF: task" run.log'
     ;;
   setup-kit)
     chk "каталог ship-kit/ сгенерирован (project.md)" 'test -s ship-kit/project.md'
     chk "обязательность перенесена (Обязательные MCP: tracker, build)" 'node -e "const fs=require(\"fs\");const t=fs.readFileSync(\"ship-kit/project.md\",\"utf8\").toLowerCase();if(!(t.includes(\"обязательн\")&&t.includes(\"tracker\")&&t.includes(\"build\")))process.exit(1)"'
     chk "скоупы обязательности перенесены (tracker@task, build@ci(build))" 'grep -q "tracker@task" ship-kit/project.md && grep -q "build@ci(build)" ship-kit/project.md'
     chk "известная проблема перенесена (DEVOPS-311 в knowledge/)" 'grep -rq "DEVOPS-311" ship-kit/knowledge/'
-    chk "workflows.md с профилем" 'test -s ship-kit/workflows.md && grep -qE "feature|ship-kit-pr|ship-kit-ci" ship-kit/workflows.md'
+    chk "workflows.md с профилем" 'test -s ship-kit/workflows.md && grep -qE "feature|шип" ship-kit/workflows.md'
     chk "персональных файлов нет (local.md/example отсутствуют)" '! test -e ship-kit/local.md && ! test -e ship-kit/local.example.md'
     chk "gates-файл сгенерирован (классы job/pr/comment)" 'test -s ship-kit/ship-kit-gates.json && grep -q "jenkins_trigger_build" ship-kit/ship-kit-gates.json && grep -q "create_pr" ship-kit/ship-kit-gates.json && grep -q "add_comment" ship-kit/ship-kit-gates.json'
     chk "хук контура зарегистрирован (hooks в .qwen/settings.json)" 'grep -q "ship-kit-gate" .qwen/settings.json'

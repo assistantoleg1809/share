@@ -3,7 +3,8 @@
 
 Встраивает канон общих инвариантов (dev/ship-kit/core/invariants.md)
 байт-в-байт в блок между маркерами <!-- core:begin --> / <!-- core:end -->
-в reference.md каждого каталога skills/ship-kit-*/.
+в reference.md каждого каталога скиллов (skills/ship-kit/ и
+skills/ship-kit-setup/).
 
 Режимы:
   python3 dev/ship-kit/core/build.py         — пересобрать (запись)
@@ -24,7 +25,7 @@ def core_text() -> str:
 
 
 def targets() -> list:
-    return sorted(SKILLS_DIR.glob("ship-kit-*/reference.md"))
+    return sorted(SKILLS_DIR.glob("ship-kit*/reference.md"))
 
 
 def embed(text: str, core: str) -> str:

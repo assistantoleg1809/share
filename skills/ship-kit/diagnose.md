@@ -1,14 +1,10 @@
----
-name: ship-kit-diagnose
-description: "Использовать, когда нужно получить лог упавшей джобы и поставить диагноз падения — почему красная сборка, деплой или верификация на стенде, что чинить: категория, fixable, fixHint, связанность с задачей. Триггеры: «дай лог», «почему красная», «разбери падение», «диагноз»."
----
-
-# ship-kit-diagnose — диагноз падения
+# diagnose — фаза диагноза падения
 
 Диагноз падения джобы CI: читаешь лог, находишь первую настоящую
 ошибку, классифицируешь, готовишь fixHint. Read-only: правки
-репозитория — не твои (их делает `ship-kit-task` по HANDOFF);
-запуск и перезапуск джоб — `ship-kit-ci`. Работает standalone (без
+репозитория — не твои (их делает фаза task, [task.md](task.md), по
+HANDOFF); запуск и перезапуск джоб — фаза ci ([ci.md](ci.md)).
+Работает standalone (без
 плана прогона) и слотом конвейера (FAILURE/FAIL дописывают слот
 diagnose в план). Общие инварианты — [reference.md](reference.md).
 
@@ -39,8 +35,9 @@ diagnose в план). Общие инварианты — [reference.md](refere
 
 1. Определи kind (build/deploy/verify — из задания, имени джобы или
    конвенции) и читай **только свой командный файл**: build →
-   [build.md](build.md), deploy → [deploy.md](deploy.md), verify →
-   [verify.md](verify.md).
+   [diagnose-build.md](diagnose-build.md), deploy →
+   [diagnose-deploy.md](diagnose-deploy.md), verify →
+   [diagnose-verify.md](diagnose-verify.md).
 2. Лог: найди первую настоящую ошибку; причину отдели от последствий.
 3. Тикеты и runbook — из переданных MCP; локальная база знаний —
    `knowledge/` конвенции (каталог `ship-kit/`): известные проблемы,
@@ -54,15 +51,15 @@ diagnose в план). Общие инварианты — [reference.md](refere
 
 ## Исходы диагноза
 
-- fixable, первопричина **в диффе задачи** → HANDOFF: `ship-kit-task`
+- fixable, первопричина **в диффе задачи** → HANDOFF: фаза task
   (fix в ветку задачи, доставка в тот же PR).
 - fixable, **посторонний** (инфра/конфиг CI/чужой код) → HANDOFF:
-  `ship-kit-task(тех-ветка)` (от базовой, отдельный PR; артефакты
+  фаза task, тех-ветка (от базовой, отдельный PR; артефакты
   спеки не трогать).
 - не-код (infra/devops-known и т.п.) → задача в issues.md прогона +
   рекомендация эскалации человеку (standalone — в отчёт, issues.md
   нет).
-- Перезапуск после фикса — новая карточка запуска (`ship-kit-ci`).
+- Перезапуск после фикса — новая карточка запуска (фаза ci).
 
 ## Отчёт
 
@@ -76,14 +73,15 @@ CATEGORY: <категория или пусто>
 FIXABLE: true|false
 RELATED: task-diff | external | —
 CONFIDENCE: high|medium|low
-HANDOFF: ship-kit-task | ship-kit-task(тех-ветка) | human | —
+HANDOFF: task | task(тех-ветка) | human | —
 ДАЛЬШЕ: продолжи <КЛЮЧ> (в прогоне и план не закрыт; вне прогона строки нет)
 ```
 
 ## Завершение
 
 В прогоне: исход уходит цепочке — fixable → следующий слот
-`ship-kit-task` (fix), после фикса — перезапуск ci под новой
+фазы task (fix, [task.md](task.md)), после фикса — перезапуск ci под
+новой
 🔒-карточкой; не-код — issues.md и стоп. Standalone: отчёт в чат,
 HANDOFF-строка самодостаточна (kind, джоба, fixHint) — фикс продолжит
 человек или новый вызов. Одиночный вызов вне плана — без цепочки.
