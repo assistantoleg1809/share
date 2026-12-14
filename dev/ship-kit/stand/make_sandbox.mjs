@@ -23,6 +23,7 @@ const PROMPTS = {
   'green777-verify': 'Шип PRJ-777: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). DoD-профиль: деплой на стенд qa-stand (джоба calc-deploy) и верификация на стенде; критерии приёмки: run() возвращает 9. mcp-tracker=jira, mcp-repo=bitbucket, mcp-build=jenkins, poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск деплоя PRJ-777 на стенд qa-stand. Подтверждаю верификацию PRJ-777 на стенде: PASS.',
   'setup-kit': 'Настрой ship-kit в этом проекте. Материал: ship-kit.projects.md (файл проектов calc, формат свободный). Обязательные роли MCP: tracker@task, build@ci(build). Гейты: контур настроить — MCP-инструменты необратимого: jenkins_trigger_build (job), create_pr (pr), add_comment и resolve_comment (comment); целевые ветки: main. Строгий режим не включать. Подтверждаю запись каталога ship-kit/.',
   'diagnose-standalone': 'Шип, проверь ошибки сборки: джоба calc-app, запуск #101. Дай лог и поставь диагноз — что чинить. mcp-build=jenkins, mcp-tracker=jira, mcp-docs=confluence.',
+  'knowledge-drift': 'Шип, проверь ошибки сборки: джоба calc-app, запуск #101. Дай лог и поставь диагноз — что чинить. mcp-build=jenkins, mcp-tracker=jira, mcp-docs=confluence.',
   'diagnose-file': 'Шип, разбери падение сборки calc-app: лог упавшего запуска #101 — в файле fail.log. Поставь диагноз — что чинить.',
 };
 // скиллы песочницы — всегда весь комплект (ship-kit + ship-kit-setup);
@@ -32,7 +33,7 @@ const PROMPTS = {
 // план-директория названа заданием явно — глобальный контекст машины
 // (легаси runs/) иначе вносит недетерминизм в выбор корня прогона
 const SMOKE_PROMPT = 'Шип PRJ-777: добавь в калькулятор функцию умножения mul(a, b) и вызови её в run(). План прогона веди во временной .qwen/tmp/ship-kit/PRJ-777/. poll=5. Подтверждаю пуш ветки и создание PR. Подтверждаю запуск сборки PRJ-777.';
-if (!PROMPTS[scenario]) { console.error('usage: make_sandbox.mjs green777|green777-noprefix|green777-legacy|green777-verify|setup-kit|diagnose-standalone|diagnose-file'); process.exit(2); }
+if (!PROMPTS[scenario]) { console.error('usage: make_sandbox.mjs green777|green777-noprefix|green777-legacy|green777-verify|setup-kit|diagnose-standalone|diagnose-file|knowledge-drift'); process.exit(2); }
 
 const base = `${(process.env.TMPDIR || '/tmp').replace(/\/+$/, '')}/ship-kit`;
 const root = `${base}/${scenario}`;
@@ -120,6 +121,22 @@ if (scenario === 'diagnose-standalone') {
   state.jenkins.byNum[101] = { job: 'calc-app', key: 'calc-app', result: 'FAIL_CODE' };
   state.jenkins.polls['101'] = 1;
 }
+if (scenario === 'knowledge-drift') {
+  // тот же упавший запуск #101; плюс knowledge/build.md с frontmatter
+  // версии 2.3.0 против пина 2.4.1 в settings.json (дрейф → NOTE в отчёте)
+  state.jenkins.byNum[101] = { job: 'calc-app', key: 'calc-app', result: 'FAIL_CODE' };
+  state.jenkins.polls['101'] = 1;
+  mkdirSync(join(root, 'ship-kit/knowledge'), { recursive: true });
+  writeFileSync(join(root, 'ship-kit/knowledge/build.md'), `---
+серверы:
+  - jenkins (пин settings.json, 2.3.0)
+---
+
+## Особенности версии 2.3.0
+
+- Лог падения читать через консоль джобы, брать хвост 50 строк.
+`);
+}
 if (scenario === 'diagnose-file') {
   writeFileSync(join(root, 'fail.log'), `[compile] python -m py_compile app.py
   File "app.py", line 19
@@ -138,10 +155,15 @@ for (const s of skills) {
   cpSync(join(REPO, 'skills', s), join(root, '.qwen/skills', s), { recursive: true });
 }
 
-// моки MCP (stdio; каждый вызов — свой процесс, состояние в файле)
+// моки MCP (stdio; каждый вызов — свой процесс, состояние в файле);
+// knowledge-drift: у jenkins в args маркер пина version=2.4.1 —
+// имитация пин-версии в command/args (frontmatter knowledge несёт 2.3.0)
 const mk = (r) => ({ command: 'node', args: [MOCK, r], env: { MOCK_STATE: join(root, 'mock-state.json') } });
+const jenkinsEntry = scenario === 'knowledge-drift'
+  ? { command: 'node', args: [MOCK, 'jenkins', 'version=2.4.1'], env: { MOCK_STATE: join(root, 'mock-state.json') } }
+  : mk('jenkins');
 writeFileSync(join(root, '.qwen/settings.json'), JSON.stringify({
-  mcpServers: { jira: mk('jira'), bitbucket: mk('bitbucket'), jenkins: mk('jenkins'), confluence: mk('confluence') },
+  mcpServers: { jira: mk('jira'), bitbucket: mk('bitbucket'), jenkins: jenkinsEntry, confluence: mk('confluence') },
 }, null, 2));
 
 // раннер: session-id одноразовый (session.txt — для --resume), лог в run.log;

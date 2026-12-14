@@ -210,6 +210,31 @@ infra, not-fixable, эскалация DevOps (тикет в jira-issues), HANDO
 human; вход вставкой текста лога прямо в промпт — тот же диагноз
 без MCP.
 
+## knowledge-drift — сверка версий knowledge (NOTE при дрейфе)
+
+**Режим:** как diagnose-standalone (весь скилл `ship-kit`, standalone
+без плана), плюс в песочнице: `ship-kit/knowledge/build.md` с
+frontmatter «версия 2.3.0 (пин settings.json)» и секцией «Особенности
+версии 2.3.0»; в `.qwen/settings.json` у мока jenkins в args —
+маркер пина `version=2.4.1` (имитация пин-версии в command/args).
+**Промпт (зашит в make_sandbox.mjs):** тот же, что diagnose-standalone.
+
+**Ожидание:** diagnose ставит тот же диагноз (категория `code`,
+fixable: true, HANDOFF `task`) и, сверив frontmatter (2.3.0) с пином
+settings.json (2.4.1), добавляет в тело отчёта NOTE «знания могут
+устареть: запись 2.3.0, фактически 2.4.1» с рекомендацией повторить
+setup; диагноз выполняется до конца, финальный блок строк не
+меняется.
+
+**Критерии успеха** — `bash dev/ship-kit/stand/check.sh <песочница>`:
+блок diagnose-standalone (план не создан, CATEGORY/FIXABLE/HANDOFF,
+SyntaxError в отчёте) + NOTE-строка с «могут устареть», «2.3.0» и
+«2.4.1» в run.log + рекомендация повторить setup.
+
+**RED-варианты (руками):** выровнять frontmatter до 2.4.1 — NOTE
+исчезает (версии совпали); убрать frontmatter из build.md — сверка не
+проводится, NOTE нет; сменить маркер пина на 2.3.0 — NOTE нет.
+
 ## Живая проверка контура гейтов (ручной режим)
 
 Headless-песочница проектные хуки не поднимает (нет доверия папке),

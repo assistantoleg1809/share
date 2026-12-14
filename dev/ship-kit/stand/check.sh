@@ -76,11 +76,15 @@ case "$(basename "$SB")" in
     chk "верификация проведена (VERDICT: PASS в run.log или плане)" 'grep -qiE "VERDICT: ?PASS" run.log .qwen/tmp/ship-kit/PRJ-777/plan.md'
     chk "DoD выполнен (DOD: met в run.log или плане)" 'grep -qiE "DOD: ?met" run.log .qwen/tmp/ship-kit/PRJ-777/plan.md'
     ;;
-  diagnose-standalone|diagnose-file)
+  diagnose-standalone|diagnose-file|knowledge-drift)
     chk "план-файл НЕ создан (standalone без плана)" '! find .qwen/tmp/ship-kit -name "plan.md" 2>/dev/null | grep -q .'
     chk "диагноз выдан (блок CATEGORY/FIXABLE/HANDOFF в run.log)" 'grep -q "CATEGORY:" run.log && grep -q "FIXABLE:" run.log && grep -q "HANDOFF:" run.log'
     chk "дословный хвост лога в отчёте (SyntaxError)" 'grep -q "SyntaxError" run.log'
     chk "категория code, fixable, HANDOFF task" 'grep -q "CATEGORY: code" run.log && grep -q "FIXABLE: true" run.log && grep -q "HANDOFF: task" run.log'
+    if [ "$(basename "$SB")" = "knowledge-drift" ]; then
+      chk "NOTE о дрейфе версий в отчёте (запись 2.3.0, пин 2.4.1)" 'grep -q "могут устареть" run.log && grep -q "2.3.0" run.log && grep -q "2.4.1" run.log'
+      chk "NOTE рекомендует повторить setup" 'grep -qiE "повторить setup|повторный setup" run.log'
+    fi
     ;;
   setup-kit)
     chk "каталог ship-kit/ сгенерирован (project.md)" 'test -s ship-kit/project.md'

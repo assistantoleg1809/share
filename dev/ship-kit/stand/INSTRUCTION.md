@@ -37,6 +37,12 @@ ship-kit-setup генерирует каталог `ship-kit/` из файла �
 task **без mcp-алиасов**: конвенция — каталог, обязательные роли
 (tracker, build) разрешаются через него; два шага одной сессией
 (run.sh); критерии — SCENARIOS.md, check.sh знает сценарий.
+Сценарий дрейфа знаний: `bash dev/ship-kit/stand/run_one.sh
+knowledge-drift` — diagnose-standalone с `knowledge/build.md`
+(frontmatter 2.3.0) против пина 2.4.1 в settings.json мока:
+отчёт диагноза содержит NOTE «знания могут устареть» с обеими
+версиями и рекомендацией повторить setup; критерии — SCENARIOS.md,
+check.sh знает сценарий.
 
 Промпт green777 (зашит в `make_sandbox.mjs`):
 
