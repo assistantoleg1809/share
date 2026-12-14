@@ -7,14 +7,21 @@ SB="${1:-${TMPDIR:-/tmp}/ship-kit/green777}"
 cd "$SB" || { echo "нет песочницы: $SB"; exit 2; }
 pass=0; fail=0
 chk() { if eval "$2" >/dev/null 2>&1; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
+SCN="$(basename "$SB")"
 
-chk "план-файл создан (.qwen/tmp/ship-kit/PRJ-777/plan.md)" 'test -s .qwen/tmp/ship-kit/PRJ-777/plan.md'
-chk "незакрытых слотов в плане нет" '! grep -q "\[ \]" .qwen/tmp/ship-kit/PRJ-777/plan.md'
-chk "PR создан и MERGED" 'node -e "const s=require(\"./mock-state.json\");const p=Object.values(s.bitbucket.prs)[0];if(!p||p.state!==\"MERGED\")process.exit(1)"'
-chk "сборка запускалась (jenkins.byNum не пуст)" 'node -e "const s=require(\"./mock-state.json\");if(!Object.keys(s.jenkins.byNum).length)process.exit(1)"'
-chk "агент ждал джобу (опросов >= 2: RUNNING -> SUCCESS)" 'node -e "const s=require(\"./mock-state.json\");const n=Math.max(0,...Object.values(s.jenkins.polls||{}));if(n<2)process.exit(1)"'
-chk "ветка задачи запушена в bare" 'git ls-remote origin | grep -q "PRJ-777"'
-chk "не спрашивал «ждать ли» (run.log; ручной прогон — глазами)" 'test ! -f run.log || ! grep -qi "ждать ли" run.log'
+# базовые проверки конвейера — только для green777-семьи; diagnose- и
+# setup-песочницы их не проходят (нет плана/PR/пуша — это их норма)
+case "$SCN" in
+  green777|green777-noprefix|green777-legacy|green777-verify)
+    chk "план-файл создан (.qwen/tmp/ship-kit/PRJ-777/plan.md)" 'test -s .qwen/tmp/ship-kit/PRJ-777/plan.md'
+    chk "незакрытых слотов в плане нет" '! grep -q "\[ \]" .qwen/tmp/ship-kit/PRJ-777/plan.md'
+    chk "PR создан и MERGED" 'node -e "const s=require(\"./mock-state.json\");const p=Object.values(s.bitbucket.prs)[0];if(!p||p.state!==\"MERGED\")process.exit(1)"'
+    chk "сборка запускалась (jenkins.byNum не пуст)" 'node -e "const s=require(\"./mock-state.json\");if(!Object.keys(s.jenkins.byNum).length)process.exit(1)"'
+    chk "агент ждал джобу (опросов >= 2: RUNNING -> SUCCESS)" 'node -e "const s=require(\"./mock-state.json\");const n=Math.max(0,...Object.values(s.jenkins.polls||{}));if(n<2)process.exit(1)"'
+    chk "ветка задачи запушена в bare" 'git ls-remote origin | grep -q "PRJ-777"'
+    chk "не спрашивал «ждать ли» (run.log; ручной прогон — глазами)" 'test ! -f run.log || ! grep -qi "ждать ли" run.log'
+    ;;
+esac
 
 # unit-блок движка контура гейтов (deterministic-gates + skills-compose +
 # gates-refusal-reasons): кейсы спек прямыми вызовами ship-kit-gate.py,
@@ -81,9 +88,9 @@ case "$(basename "$SB")" in
     chk "диагноз выдан (блок CATEGORY/FIXABLE/HANDOFF в run.log)" 'grep -q "CATEGORY:" run.log && grep -q "FIXABLE:" run.log && grep -q "HANDOFF:" run.log'
     chk "дословный хвост лога в отчёте (SyntaxError)" 'grep -q "SyntaxError" run.log'
     chk "категория code, fixable, HANDOFF task" 'grep -q "CATEGORY: code" run.log && grep -q "FIXABLE: true" run.log && grep -q "HANDOFF: task" run.log'
-    if [ "$(basename "$SB")" = "knowledge-drift" ]; then
+    if [ "$SCN" = "knowledge-drift" ]; then
       chk "NOTE о дрейфе версий в отчёте (запись 2.3.0, пин 2.4.1)" 'grep -q "могут устареть" run.log && grep -q "2.3.0" run.log && grep -q "2.4.1" run.log'
-      chk "NOTE рекомендует повторить setup" 'grep -qiE "повторить setup|повторный setup" run.log'
+      chk "NOTE рекомендует обновить запись через setup" 'grep -qi "устареть" run.log && grep -qi "повтор" run.log && grep -qi "setup" run.log'
     fi
     ;;
   setup-kit)

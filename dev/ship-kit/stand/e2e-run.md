@@ -9,6 +9,32 @@ check.sh, дословные строки из финального отчёта
 
 —
 
+- 2026-12-14 — knowledge-drift, headless (run_one.sh → run.sh,
+  glm-5.3-flash), 2 попытки. Попытка 1 **RED** (`PASS=67 FAIL=6`):
+  fixture app.py не содержал дефект из лога (агент верно заключил
+  «первопричины в диффе нет» → `HANDOFF: —`), NOTE-сверка
+  блокировалась слишком широкой оговоркой («сервер передан текстом
+  задания → сверка не проводится» при наличии сервера в settings.json),
+  базовые green777-критерии гонялись на diagnose-песочнице. Фиксы:
+  app.py-вариант diagnose-сценариев с `def div(a, b)` на строке 19
+  (make_sandbox.mjs), сверка ключуется на наличие сервера в
+  `mcpServers` settings.json (diagnose.md + дельта), базовые проверки
+  check.sh — только green777-семья. Попытка 2 **GREEN**,
+  check.sh: `PASS=66 FAIL=0`. Дословно: `CATEGORY: code` /
+  `FIXABLE: true` / `HANDOFF: task (fix app.py:19 — двоеточие в def
+  div(a, b)...)`; NOTE: «знания могут устареть: запись build.md пинит
+  jenkins 2.3.0, в проектном .qwen/settings.json фактически 2.4.1.
+  ... Рекомендация: повторить ship-kit-setup для обновления записи»;
+  CONFIDENCE: high, план не создавался.
+- 2026-12-14 — green777, headless (run_one.sh → run.sh,
+  glm-5.3-flash), 1 попытка, зависаний нет. **GREEN**, check.sh:
+  `PASS=67 FAIL=0` (регресс полного конвейера на 5.1.0 + строгие/k8s
+  правки в дереве). Дословно: красный `AttributeError: module 'app'
+  has no attribute 'mul'` → зелёный `6` / `13.0`; коммит `83a3f82`,
+  пуш `feature/PRJ-777`; PR #1 `MERGED`; сборка `#101` опросами
+  `RUNNING → SUCCESS`, logTail `[build] all steps passed (exit 0)`;
+  GATE: pre-approved(задание), токены push/pr/job созданы и погашены;
+  HANDOFF: pr → ci; «ждать ли» = 0.
 - 2026-12-01 15:07 — green777, headless (run_one.sh → run.sh,
   glm-5.3-flash), 1 попытка, зависаний нет. **GREEN**, check.sh:
   `PASS=7 FAIL=0`. Регресс happy-path после 3.3.0/3.4.0 (строки

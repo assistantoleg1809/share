@@ -63,6 +63,37 @@ def run():
 writeFileSync(join(root, 'app.py'), appPy);
 writeFileSync(join(root, '.gitignore'), '.qwen/\nmock-state.json\n');
 
+// diagnose-сценарии: репозиторий несёт дефект из лога (SyntaxError на
+// строке 19, `def div(a, b)` без двоеточия) — fixable в коде репо,
+// HANDOFF task по сценарию спеки; остальным сценариям нужен рабочий
+// app.py (task добавляет mul и гоняет run())
+const appPyDiag = `"""Калькулятор отчётов (демо-стенд)."""
+
+def add(a, b):
+    return a + b
+
+def sub(a, b):
+    return a - b
+
+def mul(a, b):
+    return a * b
+
+def run():
+    report = []
+    report.append(add(2, 3))
+    report.append(sub(10, 4))
+    report.append(mul(3, 3))
+    return "\\n".join(map(str, report))
+
+def div(a, b)
+    if b == 0:
+        raise ValueError("деление на ноль")
+    return a / b
+`;
+if (scenario === 'diagnose-standalone' || scenario === 'diagnose-file' || scenario === 'knowledge-drift') {
+  writeFileSync(join(root, 'app.py'), appPyDiag);
+}
+
 // материал сценария setup-kit: файл проектов calc (роли = именам моков
 // песочницы, джобы, стенды, известная проблема, порядок релиза);
 // обязательность задаёт промпт (источник — ответ человека)
