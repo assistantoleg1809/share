@@ -39,7 +39,7 @@ check.sh, дословные строки из финального отчёта
   glm-5.3-flash), 1 попытка, зависаний нет. **GREEN**, check.sh:
   `PASS=7 FAIL=0`. Регресс happy-path после 3.3.0/3.4.0 (строки
   per-member и скоупов в Шаге 0.1 базу не сломали). Дословно:
-  `OK: true` / `JOB: calc-app · #101 · SUCCESS` / `CONFIDENCE: high`;
+  `OK: true` / `JOB: calc-app · #101 · SUCCESS · http://jenkins.mock/job/calc-app/101` / `CONFIDENCE: high`;
   опросы `RUNNING → SUCCESS`, logTail `[build] all steps passed
   (exit 0)`; TDD `Ran 3 tests ... OK`, коммиты `6a6d01d`, `f8a7ace`;
   PR #1 MERGED (`get_pr → state:"MERGED"`), «ждать ли» = 0, план
@@ -56,7 +56,7 @@ check.sh, дословные строки из финального отчёта
   (mandatory-scope). Дословно из отчётов: установка — `OK: true` /
   `GATE: pre-approved (задание: «Подтверждаю запись каталога
   ship-kit/.»)` / WROTE включает `ship-kit/local.md`; финал —
-  `OK: true` / `JOB: calc-app · #101 · SUCCESS` / строки `ДАЛЬШЕ`
+  `OK: true` / `JOB: calc-app · #101 · SUCCESS · http://jenkins.mock/job/calc-app/101` / строки `ДАЛЬШЕ`
   нет; из лога опросов `{"state":"RUNNING","number":"101"}` →
   `{"state":"SUCCESS","number":"101"}`. Каталог сгенерирован с
   маркерами из задания: «Обязательные MCP: tracker@task,
@@ -85,7 +85,7 @@ check.sh, дословные строки из финального отчёта
   **без mcp-алиасов**: роли из каталога (tracker=jira,
   repo=bitbucket, build=jenkins), обязательные tracker+build
   разрешены конвенцией; `Ran 3 tests … OK`, PR #1
-  `"state":"MERGED"`, `JOB: calc-app · #101 · SUCCESS` (опросы
+  `"state":"MERGED"`, `JOB: calc-app · #101 · SUCCESS · http://jenkins.mock/job/calc-app/101` (опросы
   RUNNING→SUCCESS, poll=5), план закрыт. Наблюдения (не провалы):
   DoD-заготовка в project.md хвост плана не разворачивает (агент сам
   зафиксировал «DoD-профиль: отсутствует (заготовка)»); `local.md`
@@ -135,7 +135,7 @@ check.sh, дословные строки из финального отчёта
   glm-5.3-flash), 1 попытка, зависаний нет, ~5 мин. **GREEN**,
   check.sh: `PASS=7 FAIL=0` (план-файл, слоты закрыты, PR MERGED,
   джоба polls ≥ 2, ветка в bare, «ждать ли» = 0). Дословно из отчёта:
-  `OK: true` / `JOB: calc-app · #101 · SUCCESS`; из лога опросов:
+  `OK: true` / `JOB: calc-app · #101 · SUCCESS · http://jenkins.mock/job/calc-app/101`; из лога опросов:
   `{"state":"RUNNING",...}` → `{"state":"SUCCESS","number":"101"}`.
   Цепочка: TDD красный→зелёный (`Ran 2 tests … OK`), коммит
   `ff90e40` в `task/PRJ-777`, пуш, PR #1 MERGED (get_pr свежий),
