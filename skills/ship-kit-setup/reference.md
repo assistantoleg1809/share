@@ -222,8 +222,12 @@ ship-kit/
   mcp-repo = bb · mcp-build = jenkins-corp ·
   mcp-deploy = jenkins-corp · mcp-k8s = k8s-corp (необязательная —
   показания кластера при деплой-диагнозе: что снимать, задаёт
-  конвенция) · mcp-logs = loki-corp (необязательная — логи сервиса
-  при деплой-диагнозе: окно/фильтры задаёт конвенция)
+  конвенция) · mcp-logs = loki-corp (необязательная — логи сервиса:
+  окно/фильтры per-слот задаёт конвенция — см. ниже)
+- Логи сервиса (mcp-logs), окно/фильтры per-слот: diagnose —
+  «сервис calc, ±15 мин от запуска джобы, ERROR+»; ci(deploy) —
+  «±10 мин вокруг окна деплоя, ERROR+»; ci(verify) — «±10 мин
+  вокруг деплоя, ERROR+»; task(деплой-фикс) — как diagnose
 - Обязательные MCP: tracker@task, build@ci(build) (скоуп — слот
   плана: task · pr · ci · ci(build) · ci(deploy) · ci(verify) ·
   diagnose, несколько через запятую; запись без скоупа глобальна —
