@@ -1,0 +1,11 @@
+# Tasks
+
+- [x] 1. Ядро `dev/ship-kit/core/invariants.md`: описание `knowledge/` расширено «эксплуатация MCP + платформенные/хостовые особенности» с каноном `knowledge/platform.md` (форма «сервер или тема»: тема — платформа/хост; персональные особенности — текст запроса / личный файл вне `ship-kit/` по названному пути); стоп-блок «хук не настроен» дополнен хвостом про платформенную запись
+- [x] 2. Пересборка: `python3 dev/ship-kit/core/build.py` затем `python3 dev/ship-kit/core/build.py --check` — зелёный (0 diff, оба reference.md)
+- [x] 3. `skills/ship-kit/diagnose.md`: шаг 3 протокола — платформенные записи (`knowledge/platform.md`) читаются там же, где записи knowledge
+- [x] 4. `skills/ship-kit-setup/SKILL.md`: сбор извлекает платформенные ограничения в `knowledge/platform.md` («не знаю» — заготовка с пометкой); честные границы поддержки в тексте (проверено Linux/macOS, движок хост-агностичен stdin/stdout, Windows/прочие — «не проверялось»)
+- [x] 5. `skills/ship-kit-setup/reference.md`: структура каталога + `knowledge/platform.md`; секция knowledge — платформенная запись (образец); границы поддержки явным текстом (граница POSIX — модель регистрации/исполнения: команда хука, python3, exec-бит, `cp -p`/`test -x`, аппрув hook-блока); персональные особенности — текст запроса / личный файл вне `ship-kit/`
+- [x] 6. Спека: дельта `openspec/changes/platform-notes/specs/base-skills/spec.md` — MODIFIED «Каталог конвенции ship-kit/» и «Скилл установки ship-kit-setup» с дословными именами из мейн-спеки; `openspec validate --change platform-notes --strict` зелёный
+- [x] 7. Доки: `dev/ship-kit/docs/ship-kit.md` — п.7 (knowledge + platform.md), «Детерминированный контур гейтов» (границы поддержки), п.9 (сбор платформенных ограничений); `dev/ship-kit/docs/upgrade.md` — секция 5.4.0
+- [x] 8. Эталоны опросника `dev/ship-kit/review/review.md`: вопросы 8.x — канон `platform.md`, место чтения (diagnose там же где knowledge), персональные особенности хоста, границы поддержки (источники — дельта platform-notes + тексты skills/); нумерация сквозная
+- [x] 9. Верификация: `build.py --check` зелёный; `openspec validate --change platform-notes --strict` зелёный; grep-контроль: канон platform.md упомянут в ядре/setup/diagnose/доках; эталоны 8.x сверены с пост-текстами
