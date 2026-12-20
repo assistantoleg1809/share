@@ -9,6 +9,14 @@ check.sh, дословные строки из финального отчёта
 
 —
 
+- 2026-12-20 18:10 — run-state: unit-блок движка (без живого агента,
+  правок движка нет — регресс), bash check.sh → gate-check.py +
+  build.py --check + профили + фронтматтер + openspec validate
+  --strict. **GREEN**, check.sh: `PASS=67 FAIL=0`. Дословно: `PASS
+  сборка ядра: пересборка = 0 diff (OK: 2 каталогов, ядро
+  идентично)` / `PASS профили поставки` / `PASS фронтматтер`.
+  Живые сценарии (green777: резюм по реестру, строки ожидания) — за
+  человеком (follow-up change'а run-state).
 - 2026-12-20 17:45 — gate-hardening: unit-блок движка (без живого
   агента), bash check.sh → gate-check.py + build.py --check + профили
   + фронтматтер + openspec validate --strict. **GREEN**, check.sh:
