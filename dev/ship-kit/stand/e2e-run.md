@@ -9,6 +9,15 @@ check.sh, дословные строки из финального отчёта
 
 —
 
+- 2026-12-20 17:45 — gate-hardening: unit-блок движка (без живого
+  агента), bash check.sh → gate-check.py + build.py --check + профили
+  + фронтматтер + openspec validate --strict. **GREEN**, check.sh:
+  `PASS=67 FAIL=0`. Дословно: `PASS 19 токен без run → deny` /
+  `PASS 19b причина: «токен битый: run», не «нет токена»` / `PASS
+  20b аудит с run=PRJ-42` / `PASS сборка ядра: пересборка = 0 diff
+  (OK: 2 каталогов, ядро идентично)`. Регресс-базис до правок
+  движка: `PASS=59 FAIL=0`. Живые сценарии (green777 и др.) — за
+  человеком (follow-up change'а gate-hardening).
 - 2026-12-14 — knowledge-drift, headless (run_one.sh → run.sh,
   glm-5.3-flash), 2 попытки. Попытка 1 **RED** (`PASS=67 FAIL=6`):
   fixture app.py не содержал дефект из лога (агент верно заключил

@@ -10,7 +10,10 @@ stdin — JSON события хука (tool_name, tool_input, ...); stdout — 
 класс push не отключается молча, причина отказа соответствует
 состоянию файла (битый / истёкший / чужая сессия / нет токена).
 Токен привязан к сессии (поле session сверяется с номером из события;
-номера в событии нет — проверка пропускается с пометкой). created
+номера в событии нет — проверка пропускается с пометкой) и к прогону:
+поле run (КЛЮЧ плана) обязательно — пустое/отсутствующее делает токен
+битым (deny «токен битый: run», uses не тратится), строки аудита
+allow-решений несут run. created
 с хвостовым Z читается как UTC (python < 3.11 суффикс Z не разбирает).
 Диагностика payload: файл-переключатель dump-events в каталоге токенов
 включает запись сырого stdin в events-dump.jsonl, на решение не влияет.
@@ -271,7 +274,10 @@ def load_tokens(root):
 
 
 def token_state(tok, now):
-    """(состояние, битое поле); created с хвостовым Z/z — UTC."""
+    """(состояние, битое поле); created с хвостовым Z/z — UTC.
+    Поле run (КЛЮЧ прогона) обязательно: пустое/отсутствующее — «битый: run»."""
+    if not str(tok.get("run") or "").strip():
+        return "broken", "run"
     try:
         created = str(tok["created"]).strip()
     except Exception:
@@ -321,6 +327,7 @@ def deny_reason(root, cls, action, reason):
 
 def token_template(cls, action, session):
     tmpl = {"class": cls, "action": action, "uses": 3, "source": "<источник>",
+            "run": "<КЛЮЧ прогона>", "slot": "<слот>",
             "created": "<ISO сейчас>", "ttl": 3600}
     if session:
         tmpl["session"] = session
@@ -403,7 +410,9 @@ def handle_gated(root, cls, action, now, forbidden=None, session=None):
             continue
         left = consume_token(root, name, tok)
         src = str(tok.get("source") or "—")
-        audit(root, "ALLOW", cls, action[:ACTION_LOG_MAX], "токен %s (uses→%d, %s)" % (name, left, src[:60]))
+        run = str(tok.get("run") or "—")
+        audit(root, "ALLOW", cls, action[:ACTION_LOG_MAX],
+              "токен %s (uses→%d, %s, run=%s)" % (name, left, src[:60], run))
         emit(decide("allow", "ship-kit: токен гейта (%s, uses→%d); источник: %s" % (cls, left, src)))
         return
     if matched_broken:

@@ -93,7 +93,7 @@ def main():
 
     # 2. allow + декремент + удаление + транспортный повтор по uses
     p = proj(ws, "2", GATES)
-    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка", "run": "PRJ-777", "slot": "pr",
                               "created": datetime.now().isoformat(), "ttl": 3600})
     check("2a пуш с токеном → allow", call(p, "run_shell_command", {"command": PUSH_CMD}), "allow")
     check("2b uses→2", token_read(p, "t.json")["uses"], 2)
@@ -103,19 +103,19 @@ def main():
 
     # 2z. регресс: токен с таймзоной в created (+03:00) — не должен ломать сравнение
     p = proj(ws, "2z", GATES)
-    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 1, "source": "карточка",
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 1, "source": "карточка", "run": "PRJ-777", "slot": "pr",
                               "created": datetime.now().astimezone().isoformat(), "ttl": 3600})
     check("2z токен с таймзоной → allow", call(p, "run_shell_command", {"command": PUSH_CMD}), "allow")
 
     # 3. истёкший токен
     p = proj(ws, "3", GATES)
-    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка", "run": "PRJ-777", "slot": "pr",
                               "created": (datetime.now() - timedelta(hours=2)).isoformat(), "ttl": 3600})
     check("3 истёкший токен → deny", call(p, "run_shell_command", {"command": PUSH_CMD}), "deny")
 
     # 4. целевая ветка — deny всегда, вкл. обходные формы refspec
     p = proj(ws, "4", GATES)
-    token_write(p, "t.json", {"class": "push", "action": "git push origin main", "uses": 3, "source": "карточка",
+    token_write(p, "t.json", {"class": "push", "action": "git push origin main", "uses": 3, "source": "карточка", "run": "PRJ-777", "slot": "pr",
                               "created": datetime.now().isoformat(), "ttl": 3600})
     check("4 целевая ветка с токеном → deny", call(p, "run_shell_command", {"command": "git push origin main"}), "deny")
     check("4b HEAD:main → deny", call(p, "run_shell_command", {"command": "git push origin HEAD:main"}), "deny")
@@ -135,7 +135,7 @@ def main():
     check("5 опрос get_build проходит", call(p, "mcp__jenkins__jenkins_get_build", {"number": 101}), None)
     check("5b job без токена → deny", call(p, "mcp__jenkins__jenkins_trigger_build", {"job": "calc-app"}), "deny")
     canon = "mcp__jenkins__jenkins_trigger_build " + json.dumps({"job": "calc-app"}, sort_keys=True, ensure_ascii=False)
-    token_write(p, "t.json", {"class": "job", "action": canon, "uses": 1, "source": "задание",
+    token_write(p, "t.json", {"class": "job", "action": canon, "uses": 1, "source": "задание", "run": "PRJ-42", "slot": "ci(build)",
                               "created": datetime.now().isoformat(), "ttl": 3600})
     check("5c job с токеном → allow", call(p, "mcp__jenkins__jenkins_trigger_build", {"job": "calc-app"}), "allow")
 
@@ -181,7 +181,7 @@ def main():
     # 12. fallback ветки — по каталогу команды, не по корню сессии (F34)
     root_a = git_repo(os.path.join(ws, "12-root"), "main")
     repo_b = git_repo(os.path.join(ws, "12-cmd"), "feature/PRJ-777")
-    token_write(root_a, "t.json", {"class": "push", "action": "git push", "uses": 3, "source": "карточка",
+    token_write(root_a, "t.json", {"class": "push", "action": "git push", "uses": 3, "source": "карточка", "run": "PRJ-777", "slot": "pr",
                                    "created": datetime.now().isoformat(), "ttl": 3600})
     check("12 голый пуш из worktree (ветка feature) с токеном → allow",
           call(repo_b, "run_shell_command", {"command": "git push"}, root=root_a), "allow")
@@ -210,7 +210,7 @@ def main():
 
     # 15. битый токен — причина отказа по состоянию файла, не «нет токена»
     p = proj(ws, "15", GATES)
-    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка", "run": "PRJ-777", "slot": "pr",
                               "created": "не-дата", "ttl": 3600})
     check("15 битый created → deny", call(p, "run_shell_command", {"command": PUSH_CMD}), "deny")
     log = audit_log(p)
@@ -218,7 +218,7 @@ def main():
           ("токен битый" in log and "нет токена" not in log), True)
 
     p = proj(ws, "15c", GATES)
-    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": "много", "source": "карточка",
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": "много", "source": "карточка", "run": "PRJ-777", "slot": "pr",
                               "created": datetime.now().isoformat(), "ttl": 3600})
     check("15c uses не число → deny", call(p, "run_shell_command", {"command": PUSH_CMD}), "deny")
     check("15d причина: «токен битый: uses»", "токен битый: uses" in audit_log(p), True)
@@ -235,7 +235,7 @@ def main():
 
     # 16. created с UTC-суффиксом Z — валидный токен (python < 3.11)
     p = proj(ws, "16", GATES)
-    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка", "run": "PRJ-777", "slot": "pr",
                               "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S") + "Z",
                               "ttl": 3600})
     check("16 created с Z → allow", call(p, "run_shell_command", {"command": PUSH_CMD}), "allow")
@@ -262,31 +262,58 @@ def main():
 
     # 17. привязка токена к сессии (дыра осиротевших токенов)
     p = proj(ws, "17", GATES)
-    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка", "run": "PRJ-777", "slot": "pr",
                               "created": datetime.now().isoformat(), "ttl": 3600, "session": "sess-A"})
     check("17 чужая сессия → deny", call(p, "run_shell_command", {"command": PUSH_CMD}, session="sess-B"), "deny")
     check("17b uses чужого токена не тратится", token_read(p, "t.json")["uses"], 3)
     check("17c причина: «токен другой сессии»", "токен другой сессии" in audit_log(p), True)
 
     p = proj(ws, "17d", GATES)
-    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка", "run": "PRJ-777", "slot": "pr",
                               "created": datetime.now().isoformat(), "ttl": 3600, "session": "sess-B"})
     check("17d своя сессия → allow", call(p, "run_shell_command", {"command": PUSH_CMD}, session="sess-B"), "allow")
     check("17e uses→2", token_read(p, "t.json")["uses"], 2)
 
     p = proj(ws, "17f", GATES)
-    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка", "run": "PRJ-777", "slot": "pr",
                               "created": datetime.now().isoformat(), "ttl": 3600})
     check("17f событие без номера сессии → allow (привязка пропущена)",
           call(p, "run_shell_command", {"command": PUSH_CMD}), "allow")
     check("17g NOTE: привязка не проверяется", "привязка токена не проверяется" in audit_log(p), True)
 
     p = proj(ws, "17h", GATES)
-    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка", "run": "PRJ-777", "slot": "pr",
                               "created": datetime.now().isoformat(), "ttl": 3600})
     check("17h токен без привязки при номере в событии → deny",
           call(p, "run_shell_command", {"command": PUSH_CMD}, session="sess-B"), "deny")
     check("17i причина: «токен без привязки»", "токен без привязки" in audit_log(p), True)
+
+    # 18. регресс-базис: канон-строка не совпала — токен другого действия не подходит
+    p = proj(ws, "18", GATES)
+    token_write(p, "t.json", {"class": "push", "action": "git push origin feature/OTHER", "uses": 3,
+                              "source": "карточка", "run": "PRJ-777", "slot": "pr", "created": datetime.now().isoformat(), "ttl": 3600})
+    check("18 токен другого действия → deny",
+          call(p, "run_shell_command", {"command": PUSH_CMD}), "deny")
+    check("18b причина в аудите: «нет токена» (канон-строка не совпала)",
+          "нет токена" in audit_log(p), True)
+
+    # 19. обязательный run: токен без привязки к прогону — битый
+    p = proj(ws, "19", GATES)
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+                              "created": datetime.now().isoformat(), "ttl": 3600})
+    check("19 токен без run → deny", call(p, "run_shell_command", {"command": PUSH_CMD}), "deny")
+    log = audit_log(p)
+    check("19b причина: «токен битый: run», не «нет токена»",
+          ("токен битый: run" in log and "нет токена" not in log), True)
+    check("19c uses не тратится", token_read(p, "t.json")["uses"], 3)
+
+    # 20. аудит ALLOW-решения несёт run
+    p = proj(ws, "20", GATES)
+    token_write(p, "t.json", {"class": "push", "action": PUSH_CMD, "uses": 3, "source": "карточка",
+                              "run": "PRJ-42", "slot": "pr",
+                              "created": datetime.now().isoformat(), "ttl": 3600})
+    check("20 валидный токен с run → allow", call(p, "run_shell_command", {"command": PUSH_CMD}), "allow")
+    check("20b аудит с run=PRJ-42", "run=PRJ-42" in audit_log(p), True)
 
     fails = checks.count(False)
     print("PASS=%d FAIL=%d" % (len(checks) - fails, fails))
