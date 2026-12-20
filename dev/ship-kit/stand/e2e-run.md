@@ -9,6 +9,13 @@ check.sh, дословные строки из финального отчёта
 
 —
 
+- 2026-12-20 18:25 — own-marker: unit-блок движка (без живого
+  агента, правок движка нет — регресс), bash check.sh + openspec
+  validate --strict. **GREEN**, check.sh: `PASS=67 FAIL=0`.
+  Дословно: `PASS сборка ядра: пересборка = 0 diff` / `PASS
+  фронтматтер`. Живые сценарии (green777: футер на ответах,
+  подавление по маркеру при пустом журнале) — за человеком
+  (follow-up change'а own-marker).
 - 2026-12-20 18:10 — run-state: unit-блок движка (без живого агента,
   правок движка нет — регресс), bash check.sh → gate-check.py +
   build.py --check + профили + фронтматтер + openspec validate
