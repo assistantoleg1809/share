@@ -9,6 +9,12 @@ check.sh, дословные строки из финального отчёта
 
 —
 
+- 2026-12-20 18:40 — guard-notes: unit-блок движка (без живого
+  агента, правок движка нет — регресс), bash check.sh + openspec
+  validate --strict. **GREEN**, check.sh: `PASS=67 FAIL=0`.
+  Дословно: `PASS сборка ядра: пересборка = 0 diff` / `PASS
+  фронтматтер`. Живые сценарии (green777: кап после двух провалов,
+  эскалация human) — за человеком (follow-up change'а guard-notes).
 - 2026-12-20 18:25 — own-marker: unit-блок движка (без живого
   агента, правок движка нет — регресс), bash check.sh + openspec
   validate --strict. **GREEN**, check.sh: `PASS=67 FAIL=0`.

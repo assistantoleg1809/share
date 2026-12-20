@@ -460,3 +460,32 @@ PreToolUse-хук `ship-kit-gate.py` требует токен гейта — б
     `ship-kit/knowledge/platform.md` (читается фазами там же, где
     knowledge; персональные особенности хоста — текстом запроса или
     личным файлом вне `ship-kit/` по названному пути).
+12. Подряд идущие циклы фикса ограничены капом: `fix-limit=N`
+    конвенции, дефолт 2; исчерпание — стоп, issues.md, HANDOFF:
+    human (явное задание человека сбрасывает счётчик; FAILURE без
+    диагноза в счёт не идёт).
+
+## Предостережение: GitHub-Actions пайплайн на qwen-code-action
+
+Если в целевом проекте появится Actions-пайплайн агента на
+[QwenLM/qwen-code-action](https://github.com/QwenLM/qwen-code-action) —
+не полагайся на его approval-механику как есть. Это порт
+[run-gemini-cli](https://github.com/google-github-actions/run-gemini-cli)
+с неот перенесённым hardening (замер 20.12.2026):
+
+1. security-hardening #541 (привязка апрува к id комментария, автор
+   OWNER/MEMBER/COLLABORATOR, immutability плана, fail-closed) —
+   не перенесён;
+2. `includeTools` шире оригинала: `push_files`, `delete_file`,
+   `fork_repository` разрешены;
+3. релиз v0.1.1 (2025-12-05) сильно старее оригинала;
+4. формат апрува слабее (`@qwencoder plan#123 approved` — без проверок
+   id/автора/immutability);
+5. после апрува — пуш в ветку вместо PR.
+
+Чек-лист внедрения: перенести #541-механику детерминированной
+верификации одобрения; сузить `includeTools` (убрать запись кода и
+fork); обновить версию экшена и MCP github-сервера; сменить формат
+апрува на проверяемый; вернуть ветвь «branch → commits → PR».
+Альтернатива — родная механика гейтов ship-kit (токен + хук), она
+строже (см. `ship-kit-analogs.md` §7.2).
