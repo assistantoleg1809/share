@@ -1,0 +1,369 @@
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#ffffff; --ink:#1c2330; --muted:#5b6575; --line:#e3e7ee;
+    --task:#2563eb; --pr:#b45309; --ci:#7c3aed; --diag:#dc2626; --core:#059669;
+    --amber-bg:#fff7ed; --blue-bg:#eff6ff; --violet-bg:#f5f3ff; --red-bg:#fef2f2; --green-bg:#ecfdf5;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+  .wrap{max-width:1060px;margin:0 auto;padding:0 20px 80px}
+  header.top{background:#111827;color:#f9fafb;padding:34px 20px 26px}
+  header.top .wrap{padding-bottom:0}
+  h1{margin:0;font-size:30px;letter-spacing:-.02em}
+  .sub{color:#9ca3af;margin-top:8px;font-size:15px}
+  .badges{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+  .badge{background:#1f2937;border:1px solid #374151;color:#e5e7eb;border-radius:999px;
+    padding:4px 12px;font-size:13px}
+  .badge b{color:#fbbf24}
+  nav.chips{position:sticky;top:0;z-index:5;background:rgba(246,247,249,.95);backdrop-filter:blur(6px);
+    border-bottom:1px solid var(--line);padding:10px 0;margin-bottom:8px}
+  nav.chips .wrap{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:0}
+  .chip{font-size:13px;color:var(--muted);text-decoration:none;border:1px solid var(--line);
+    background:var(--card);border-radius:999px;padding:5px 12px;white-space:nowrap}
+  .chip:hover{color:var(--ink);border-color:#9aa4b2}
+  section{margin-top:38px}
+  h2{font-size:22px;margin:0 0 6px;letter-spacing:-.01em}
+  h2 .tag{font-size:12px;font-weight:600;color:#fff;border-radius:6px;padding:2px 8px;vertical-align:middle;margin-left:8px}
+  .lead{color:var(--muted);margin:0 0 16px;max-width:72ch}
+  h3{font-size:16px;margin:18px 0 8px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+  .g3{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+  .blue{border-left:4px solid var(--task)} .amber{border-left:4px solid var(--pr)}
+  .violet{border-left:4px solid var(--ci)} .red{border-left:4px solid var(--diag)}
+  .green{border-left:4px solid var(--core)}
+  .blue-b{background:var(--blue-bg)} .amber-b{background:var(--amber-bg)}
+  .violet-b{background:var(--violet-bg)} .red-b{background:var(--red-bg)}
+  .green-b{background:var(--green-bg)}
+  .pill{display:inline-block;border-radius:6px;padding:1px 8px;font-size:12.5px;font-weight:600;color:#fff}
+  .p-task{background:var(--task)} .p-pr{background:var(--pr)} .p-ci{background:var(--ci)}
+  .p-diag{background:var(--diag)} .p-core{background:var(--core)} .p-mut{background:#6b7280}
+  ul.tight{margin:8px 0;padding-left:20px}
+  ul.tight li{margin:4px 0}
+  code{font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  code{background:#eef1f5;border-radius:5px;padding:1px 6px;white-space:nowrap}
+  pre{background:#111827;color:#e5e7eb;border-radius:10px;padding:14px 16px;overflow-x:auto;
+    font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:10px 0}
+  pre .c{color:#6b7280} pre .g{color:#34d399} pre .y{color:#fbbf24} pre .r{color:#f87171} pre .b{color:#60a5fa}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);
+    border-radius:10px;overflow:hidden;font-size:14px}
+  th{background:#eef1f5;text-align:left;padding:8px 12px;font-weight:600;border-bottom:1px solid var(--line)}
+  td{padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  .flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:10px;margin:12px 0}
+  .fbox{flex:1 1 130px;min-width:130px;border-radius:10px;padding:10px 12px;font-size:14px;
+    border:1px solid var(--line);background:var(--card)}
+  .fbox b{display:block;font-size:13px;margin-bottom:3px}
+  .arrow{align-self:center;color:#9aa4b2;font-size:18px;flex:0 0 auto}
+  .steps{counter-reset:st;margin:10px 0;padding:0;list-style:none}
+  .steps li{counter-increment:st;position:relative;padding:10px 14px 10px 48px;margin:8px 0;
+    background:var(--card);border:1px solid var(--line);border-radius:10px}
+  .steps li::before{content:counter(st);position:absolute;left:12px;top:10px;width:24px;height:24px;
+    border-radius:999px;background:#111827;color:#fff;font-size:13px;font-weight:700;
+    display:flex;align-items:center;justify-content:center}
+  .new{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#059669;
+    border-radius:5px;padding:1px 6px;margin-left:6px;vertical-align:middle}
+  .timeline{border-left:3px solid var(--line);margin:14px 0 0 8px;padding-left:22px}
+  .t-item{position:relative;padding:10px 0}
+  .t-item::before{content:"";position:absolute;left:-30px;top:16px;width:13px;height:13px;border-radius:999px;
+    background:var(--core);border:3px solid var(--bg)}
+  .t-item .v{font-weight:700;font-size:15px}
+  .t-item .d{color:var(--muted);font-size:14px}
+  footer{margin-top:56px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:16px}
+  @media (max-width:640px){ h1{font-size:24px} .flow{flex-direction:column} .arrow{transform:rotate(90deg)} }
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <h1>ship-kit — архитектура скиллов</h1>
+    <div class="sub">Конвейер «тикет → прод» внутри CLI-агента Qwen Code: один скилл, четыре фазы, детерминированный контур гейтов. Состояние на 20.12.2026.</div>
+    <div class="badges">
+      <span class="badge">версия <b>5.12.0</b></span>
+      <span class="badge">скиллы: ship-kit · ship-kit-setup</span>
+      <span class="badge">источник: skills/ship-kit/* · dev/ship-kit/*</span>
+    </div>
+  </div>
+</header>
+
+<nav class="chips">
+  <div class="wrap">
+    <a class="chip" href="#kit">Комплект</a>
+    <a class="chip" href="#dispatch">Диспетчер и фазы</a>
+    <a class="chip" href="#slot">Жизненный цикл слота</a>
+    <a class="chip" href="#gates">Гейты 🔒</a>
+    <a class="chip" href="#plan">План-файл</a>
+    <a class="chip" href="#own">Свои/чужие и кап</a>
+    <a class="chip" href="#mcp">MCP и границы</a>
+    <a class="chip" href="#build">Сборка и стенд</a>
+    <a class="chip" href="#setup">Setup-вопросы</a>
+    <a class="chip" href="#timeline">Версии</a>
+  </div>
+</nav>
+
+<div class="wrap">
+
+<section id="kit">
+  <h2>Комплект</h2>
+  <p class="lead">Два каталога-скилла в <code>skills/</code>. Работа идёт внутри CLI-агента: никаких серверов, баз и UI — только текстовые инструкции, план-файл прогона и переданные MCP-серверы.</p>
+  <div class="grid g2">
+    <div class="card blue">
+      <h3><span class="pill p-task">ship-kit</span> — конвейер</h3>
+      <ul class="tight">
+        <li><code>SKILL.md</code> — диспетчер фраз («шип …») и резолв ключа</li>
+        <li><code>reference.md</code> — общие инварианты (гейты, план, границы) — <b>генерируется</b></li>
+        <li>фазовые файлы: <code>task.md</code> · <code>pr.md</code> · <code>ci.md</code> · <code>ci-verify.md</code> · <code>diagnose.md</code> (+kind-файлы diagnose-build/deploy/verify)</li>
+      </ul>
+    </div>
+    <div class="card green">
+      <h3><span class="pill p-core">ship-kit-setup</span> — установка конфигурации</h3>
+      <ul class="tight">
+        <li>генерирует каталог конвенции <code>ship-kit/</code> в проекте (project.md, knowledge/, workflows.md, gates-файл)</li>
+        <li>ставит движок контура <code>.qwen/hooks/ship-kit-gate.py</code> и регистрирует hook-блок</li>
+        <li>в конвейере не участвует — вызывается отдельно</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h3>Принципы</h3>
+    <div class="grid g3">
+      <div>🔹 <b>Инлайн</b> — исполнение в сессии агента, без фон-делегирования</div>
+      <div>🔹 <b>Человеко-гейты</b> — необратимое только через 🔒-карточку</div>
+      <div>🔹 <b>Платформенно-нейтрально</b> — трекер/репо/CI/логи через MCP-роли (Gitea и Jenkins дружат)</div>
+      <div>🔹 <b>Факты сильнее записи</b> — успех только с дословными свежими строками прогона</div>
+      <div>🔹 <b>Read-only диагноз</b> — diagnose ничего не правит, фикс — отдельная фаза</div>
+      <div>🔹 <b>Ничего не искать</b> — джобы/PR/пути из задания, конвенции или вопроса</div>
+    </div>
+  </div>
+</section>
+
+<section id="dispatch">
+  <h2>Диспетчер и фазы</h2>
+  <p class="lead">Первое слово вызова — «шип» (или легаси-триггер). Слово фазы выбирает фазовый файл; ключ ищется в трекере по конвенции проекта. План с ключом существует — вызов превращается в резюм.</p>
+  <table>
+    <tr><th>Фраза</th><th>Фаза</th><th>Файл</th></tr>
+    <tr><td>«шип &lt;КЛЮЧ&gt;», «продолжи», «возьми», «напиши спеку», «реализуй»</td><td><span class="pill p-task">task</span></td><td><code>task.md</code></td></tr>
+    <tr><td>«шип пр», «отправь на ревью», «дождись мержа», «закрой замечания»</td><td><span class="pill p-pr">pr</span></td><td><code>pr.md</code></td></tr>
+    <tr><td>«шип билд/деплой/верифицируй», «запусти сборку», «проверь на стенде»</td><td><span class="pill p-ci">ci</span></td><td><code>ci.md</code>; «верифицируй / проверь на стенде» — и <code>ci-verify.md</code> (kind=verify)</td></tr>
+    <tr><td>«почему красная», «дай лог», «разбери падение», «диагноз»</td><td><span class="pill p-diag">diagnose</span></td><td><code>diagnose.md</code> + kind-файл</td></tr>
+    <tr><td>«исправь по замечанию / по диагнозу»</td><td><span class="pill p-task">task</span> (режим fix)</td><td><code>task.md</code></td></tr>
+    <tr><td>«шип» без ключа</td><td colspan="2">вопрос закрытыми опциями: <b>«что ждёт тебя»</b> (ожидания + открытые слоты открытых прогонов) / назвать ключ / новая задача</td></tr>
+  </table>
+  <div class="card amber-b" style="margin-top:14px">
+    <b>Фазовые роли:</b>
+    <span class="pill p-task">task</span> контекст → (спека) → TDD → коммиты ·
+    <span class="pill p-pr">pr</span> ветка → 🔒 пуш+PR → ожидание MERGED → замечания ·
+    <span class="pill p-ci">ci</span> 🔒 запуск джобы → опрос → верификация стенда ·
+    <span class="pill p-diag">diagnose</span> read-only разбор падения → HANDOFF
+  </div>
+</section>
+
+<section id="slot">
+  <h2>Жизненный цикл слота</h2>
+  <p class="lead">Единица работы — слот плана. Закрытый слот цепочкой переходит к следующему сам; паузы — только 🔒-гейты и вопросы правил. Конец плана — стоп.</p>
+  <div class="flow">
+    <div class="fbox"><b style="color:var(--task)">task</b>спека → TDD → коммиты<br><span style="color:var(--muted);font-size:12px">ветка &lt;X&gt;/&lt;КЛЮЧ&gt;</span></div>
+    <div class="arrow">→</div>
+    <div class="fbox" style="background:var(--amber-bg)"><b style="color:var(--pr)">pr 🔒</b>карточка «пуш+PR» → MERGED<br><span style="color:var(--muted);font-size:12px">замечания → fix → resolve</span></div>
+    <div class="arrow">→</div>
+    <div class="fbox" style="background:var(--violet-bg)"><b style="color:var(--ci)">ci 🔒</b>карточка запуска → опрос<br><span style="color:var(--muted);font-size:12px">SUCCESS / FAILURE / UNSTABLE</span></div>
+    <div class="arrow">→</div>
+    <div class="fbox"><b>DoD-хвост</b>ci(deploy) 🔒 → ci(verify) 🔒<br><span style="color:var(--muted);font-size:12px">VERDICT: PASS/FAIL/PENDING</span></div>
+  </div>
+  <div class="flow">
+    <div class="fbox" style="background:var(--red-bg);border-color:#fecaca"><b style="color:var(--diag)">FAILURE / UNSTABLE / FAIL</b>дописывает слот diagnose</div>
+    <div class="arrow">→</div>
+    <div class="fbox" style="background:var(--red-bg)"><b style="color:var(--diag)">diagnose</b>read-only: категория · fixable · fixHint · RELATED · CONFIDENCE</div>
+    <div class="arrow">→</div>
+    <div class="fbox"><b>fix</b>связанный → ветка задачи · посторонний → тех-ветка · не-код → issues.md</div>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <b>Кап циклов фикса</b> <span class="new">5.12.0</span> — подряд идущие циклы «diagnose → fix → перезапуск» ограничены <code>fix-limit=N</code> (дефолт 2); исчерпание — стоп и HANDOFF: human. Полная норма — в секции <a href="#own">«Свои/чужие и кап»</a>.
+  </div>
+</section>
+
+<section id="gates">
+  <h2>Гейты 🔒 — детерминированный контур <span class="tag" style="background:var(--pr)">pr · ci</span></h2>
+  <p class="lead">Необратимое (пуш, создание PR, запуск джобы, ответы на комментарии) — только через четыре правила. Контур — PreToolUse-хук <code>ship-kit-gate.py</code>: проверяет токен после подтверждения и до исполнения вызова.</p>
+  <ol class="steps">
+    <li><b>Карточка-превью</b> — действие, ветка, параметры, <b>канон-строка действия</b> (shell — команда дословно; MCP — <code>tool_id</code> + ключевые аргументы). Утверждаемое = то, что сверяет хук.</li>
+    <li><b>Явное «да»</b> — инструмент закрытых опций или дословная фраза («да / ок / подтверждаю …»); «не спрашивай» = отказ от карточки; pre-approved — только из текста вызова человека.</li>
+    <li><b>Токен</b> — файл <code>.qwen/tmp/ship-kit/gates/&lt;имя&gt;.json</code>, создаваемый после «да».</li>
+    <li><b>Исполнение</b> — хук сверяет токен с вызовом; исход гасит токен и оставляет <b>квитанцию</b> (класс, действие, результат, <code>source</code>, <code>run</code>, ссылка проверки) в отчёт и журнал.</li>
+  </ol>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Токен — поля</h3>
+      <pre><span class="c">// .qwen/tmp/ship-kit/gates/&lt;имя&gt;.json</span>
+{ <span class="b">"class"</span>:  <span class="g">"push · job · pr · comment"</span>,
+  <span class="b">"action"</span>: <span class="y">"канон-строка (дословно = вызов)"</span>,
+  <span class="b">"run"</span>:    <span class="y">"PRJ-42"</span>,   <span class="c">// КЛЮЧ плана — обязателен</span>
+  <span class="b">"slot"</span>:   <span class="y">"ci(build)"</span>,<span class="c">// скоуп слота — обязателен</span>
+  <span class="b">"uses"</span>:   <span class="g">3</span>,  <span class="c">// исполнение + 2 транспортных повтора</span>
+  <span class="b">"source"</span>: <span class="g">"карточка · pre-approved · текстовый канал"</span>,
+  <span class="b">"created"</span>:<span class="y">"ISO (Z — валиден)"</span>, <span class="b">"ttl"</span>: <span class="g">3600</span>,
+  <span class="b">"session"</span>:<span class="g">"номер из причины отказа"</span> }</pre>
+    </div>
+    <div class="card">
+      <h3>Fail-closed правила <span class="new">5.9.0</span></h3>
+      <ul class="tight">
+        <li>пустое <code>run</code> → deny <b>«токен битый: run»</b> (uses не тратятся)</li>
+        <li>фаза сверяет <code>run</code>/<code>slot</code> дословно с прогоном: расхождение → возврат к карточке, новый токен (переклейка запрещена)</li>
+        <li>перед каждым необратимым — <b>свежая сверка «уже сделано?»</b>: пуш — SHA на remote; PR — get_pr по head-ветке; комментарий — id-журнал; RUNNING-джоба — вопрос (ждать / перезапустить / стоп)</li>
+        <li>приоритет причин: битый → истёкший → нет токена</li>
+        <li>строгий режим (<code>Gates: strict</code>): контур не активен — стоп «хук не настроен»; вне strict — пометка «контур не активен» в отчёте и журнале</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="plan">
+  <h2>План-файл прогона <span class="tag" style="background:var(--core)">run-state</span></h2>
+  <p class="lead">Токен возобновления: «продолжи &lt;КЛЮЧ&gt;» — план ищется по каскаду директорий, читается реестр, сверяются факты только открытого слота. План — человекочитаемый контракт: при расхождении записи с фактами факты сильнее.</p>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Структура</h3>
+      <pre><span class="c">// каскад: дефолт .qwen/tmp/ship-kit/&lt;КЛЮЧ&gt;/plan.md</span>
+<span class="y">## Реестр слотов</span>
+| слот        | статус     | чего ждёт              | попытки |
+| task        | <span class="g">выполнен</span>  | —                      |   —    |
+| pr          | <span class="r">ждёт человека</span> | подтверждение пуш+PR |   1   |
+| ci(build)   | <span class="b">открыт</span>    | —                      |   ×2   |
+<span class="y">## Журнал</span>
+2026-12-20 17:02 · квитанция push … run=PRJ-42
+2026-12-20 17:09 · <span class="b">ждёт: мерж PR #7 · &lt;PRURL&gt;</span></pre>
+    </div>
+    <div class="card">
+      <h3>Правила <span class="new">5.10.0</span></h3>
+      <ul class="tight">
+        <li><b>Реестр</b> — таблица «слот · статус · чего ждёт · попытки»; обновляется на границах слота; дописывание слота — новая строка</li>
+        <li><b>Производность</b> — расхождение с фактами: факты сильнее, правится реестр; закрытый = слот с исходом в журнале</li>
+        <li><b>Резюм</b> — следующий слот из реестра; сверки только открытого; закрытое не переисполняется</li>
+        <li><b>Строки ожидания</b> — 🔒-карточка, MERGED, manual-вердикт, flaky-вопрос пишут «ждёт: …»; исход гасит; опрос джобы — без строки (ждёт CI)</li>
+        <li><b>Деградация</b> — старый/битый реестр: прежние полные сверки, без стопа</li>
+        <li>архив прогона — <code>&lt;корень&gt;/archive/&lt;КЛЮЧ&gt;/</code>; issues.md — рядом с планом</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="own">
+  <h2>Свои/чужие комментарии и стоп кружения</h2>
+  <div class="grid g2">
+    <div class="card blue">
+      <h3>Маркер-футер <span class="new">5.11.0</span></h3>
+      <p style="margin:6px 0">Каждый отправленный агентом комментарий PR заканчивается футером <code>— ship-kit · &lt;КЛЮЧ&gt;</code>. Чужое замечание = <b>все три признака вместе</b>:</p>
+      <ol class="tight" style="margin-left:18px">
+        <li>нет футера своего КЛЮЧА</li>
+        <li>нет id в id-журнале</li>
+        <li>автор не в <code>ignore-authors</code></li>
+      </ol>
+      <p style="margin:6px 0;color:var(--muted);font-size:14px">Футер различает свои даже при потерянном журнале; защита эвристическая — главная остаётся за гейтами.</p>
+    </div>
+    <div class="card red">
+      <h3>Кап кружения <span class="new">5.12.0</span></h3>
+      <p style="margin:6px 0">«FAILURE → diagnose → fix → перезапуск» ограничен <code>fix-limit=N</code> (дефолт 2). Исчерпание — не молчаливое кружение, а:</p>
+      <ul class="tight">
+        <li>новый fix-слот не дописывается</li>
+        <li>запись в issues.md прогона</li>
+        <li>HANDOFF: <b>human</b>, DOD: not-met</li>
+      </ul>
+      <p style="margin:6px 0;color:var(--muted);font-size:14px">Явное задание человека сбрасывает счётчик; FAILURE без диагноза в счёт не идёт.</p>
+    </div>
+  </div>
+</section>
+
+<section id="mcp">
+  <h2>MCP-роли и границы</h2>
+  <p class="lead">Комплект платформенно-нейтрален: трекер, репозиторий, CI, логи — роли MCP, имена серверов — конвенция проекта (<code>ship-kit/project.md</code>) с обязательностью по скоупам слотов (<code>tracker@task, repo@pr, build@ci(build)</code>).</p>
+  <div class="card">
+    <div style="display:flex;flex-wrap:wrap;gap:8px">
+      <span class="pill p-mut">tracker</span><span class="pill p-mut">docs</span><span class="pill p-task">repo</span>
+      <span class="pill p-ci">build</span><span class="pill p-ci">deploy</span><span class="pill p-core">quality</span>
+      <span class="pill p-mut">vuln</span><span class="pill p-mut">chat</span><span class="pill p-mut">k8s</span>
+      <span class="pill p-diag">logs</span>
+    </div>
+    <p style="color:var(--muted);font-size:14px;margin:10px 0 0">Чтение — по всем серверам роли; запись — куда назвало задание. Обязательная роль своего скоупа не разрешилась — стоп блоком ошибки до основной работы. Транспортный сбой — авто-повтор до 2.</p>
+  </div>
+  <div class="card red-b" style="margin-top:14px">
+    <b>Запрещено всегда:</b> пуш в целевые ветки (main/master/develop/release — хук deny даже с токеном) · менять статусы тикетов трекера · комментарии без явной просьбы · правки репозитория вне PR · сканирование джоб/репозиториев · diagnose с правками.
+  </div>
+</section>
+
+<section id="build">
+  <h2>Сборка, стенд, конвенция</h2>
+  <div class="flow">
+    <div class="fbox" style="background:var(--green-bg)"><b style="color:var(--core)">dev/ship-kit/core/invariants.md</b>канон общих инвариантов — единственный источник правок норм</div>
+    <div class="arrow">→</div>
+    <div class="fbox" style="background:var(--green-bg)"><b style="color:var(--core)">core/build.py</b>встраивает ядро байт-в-байт в оба reference.md (--check — 0 drift)</div>
+    <div class="arrow">→</div>
+    <div class="fbox"><b>skills/ship-kit*/reference.md</b>ядро между маркерами + фазовые дополнения</div>
+  </div>
+  <div class="flow">
+    <div class="fbox" style="background:var(--violet-bg)"><b style="color:var(--ci)">stand/gate-check.py</b>юнит-блок движка: токены, причины отказов, привязки (число кейсов — в выводе раннера)</div>
+    <div class="arrow">→</div>
+    <div class="fbox" style="background:var(--violet-bg)"><b style="color:var(--ci)">stand/check.sh</b>детерминированные блоки + сценарии песочниц (green777…)</div>
+    <div class="arrow">→</div>
+    <div class="fbox"><b>e2e-run.md</b>журнал прогонов; живые сценарии — за человеком (manual.sh)</div>
+  </div>
+  <div class="card green-b" style="margin-top:12px">
+    <b>Конвенция проекта</b> — каталог <code>ship-kit/</code>: <code>project.md</code> (ключ задач, репозиторий, роли MCP, джобы, стенды, DoD-профиль, fix-limit, доп. поля карточек) · <code>knowledge/</code> (эксплуатация MCP, платформенные особенности — с версионными сверками) · <code>workflows.md</code> (макросы профилей) · <code>apps/</code> (монорепа). Генерируется <code>ship-kit-setup</code>.
+  </div>
+</section>
+
+<section id="setup">
+  <h2>Что спросит <span class="pill p-core">ship-kit-setup</span></h2>
+  <p class="lead">Setup — однократная настройка комплекта в целевом проекте: генерирует каталог конвенции <code>ship-kit/</code> и контур гейтов (движок + хук + gates-файл). Вопросы собираются в <b>один блок</b> закрытыми опциями; «не знаю» — заготовка с пометкой, не выдумка. Правило условия: вопрос задаётся только при отсутствии значения в существующем каталоге. Контур локален участнику — каждый вызывает setup в своей рабочей копии, в git он не попадает.</p>
+
+  <div class="grid g2">
+    <div class="card blue-b">
+      <h3>Новый проект — каталога <code>ship-kit/</code> ещё нет</h3>
+      <p style="margin:4px 0;color:var(--muted);font-size:14px">Перед вопросами — <b>сбор фактов</b> из материалов (любой формат: файл проектов, OpenSpec-схемы, вставки), <code>settings.json → mcpServers</code> и структуры репо. Факт — только из материала, settings.json или ответа человека. Локальные пробы готовности (<code>python3 --version</code>, <code>npx/uvx/docker</code>) — не вопросы.</p>
+      <h3 style="margin-top:12px">Блок вопросов:</h3>
+      <ul class="tight">
+        <li><b>Обязательные роли</b> — со скоупами слотов (task · pr · ci · ci(build) · ci(deploy) · ci(verify) · diagnose); слоты неясны — глобальная запись</li>
+        <li><b>Джобы</b> (build/deploy), <b>стенды</b>, <b>приложения</b> монорепы</li>
+        <li><b>DoD-профиль</b> — деплой + верификация на стенде</li>
+        <li><b>Строгий режим гейтов</b> — точечно (флаг у класса) или глобально (<code>Gates: strict</code>); предупреждения: в headless спросить некому, нужен разовый аппрув hook-блока; отказ — выключен (дефолт)</li>
+        <li><b>Версии и установка MCP-серверов</b> — по пункту на сервер: stdio — пин версии в <code>command/args</code>; remote HTTP — источник версии/changelog; ссылка на инструкцию установки → <code>knowledge/&lt;роль&gt;.md</code></li>
+        <li><b>Окна/фильтры логов</b> per-слот (diagnose · ci(deploy) · ci(verify) · task(деплой-фикс)) — только если роль logs задействована</li>
+        <li><b>Шаблоны ссылок квитанций</b> (job · pr · comment) и <b>доп. поля 🔒-карточек</b> — опционально; не дал — квитанции со ссылкой «—»</li>
+      </ul>
+    </div>
+
+    <div class="card green-b">
+      <h3>Установленный проект — новый участник <span class="new">5.8.0</span></h3>
+      <p style="margin:4px 0;color:var(--muted);font-size:14px">Сценарий: участник склонировал проект с закоммиченным <code>ship-kit/</code> и вызвал setup у себя. <b>Командные факты не переспрашиваются</b> — обязательные роли, джобы, стенды, приложения, DoD, строгий режим, версии/пины, окна логов, шаблоны ссылок, доп. поля берутся из каталога (источник в карточке — «каталог»). Спрашивается только <b>персональная готовность</b>:</p>
+      <ul class="tight">
+        <li><b>Серверы ролей у участника</b> — роль в конвенции есть, сервера нет в его <code>settings.json</code>: «те же имена» / «свои алиасы — назови» (фазы получат <code>mcp-&lt;роль&gt;=&lt;сервер&gt;</code>) / «поставлю по knowledge» (setup может вписать stdio-записи с пинами merge-ем) / remote HTTP — назвать URL</li>
+        <li><b>Токены серверов конвенции</b> — на месте ли (env/user-scope) и где брать: указатель вписывается в knowledge; <b>сам токен никуда не пишется</b></li>
+        <li><b>python3-проба участника</b> — не работает: путь интерпретатора (<code>python3=&lt;путь&gt;</code>) и форма команды хука с ним</li>
+        <li><b>Ссылки на инструкции установки</b> — вопрос только при пометке «не задано» в knowledge и если участник ставил серверы сам (свежая ссылка — локально, «передать владельцу на коммит»)</li>
+        <li>Условные: другой хост-агент / вторая ОС — только при признаках нестандартности</li>
+      </ul>
+      <p style="margin:8px 0 0;color:var(--muted);font-size:14px">Существующий каталог — <b>не перезапись, а diff</b> (добавится / изменится / не тронется); расхождение версий — строкой «версия: A → B» в diff-превью, не вопросом; расхождение имён серверов с gates.json — строкой + предупреждение (молчаливый обход контура недопустим — миграция «вписать и старый, и новый»).</p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <b>Общий хвост</b> — карточка-превью (дерево каталога + каждое значение с источником: материал · settings.json · ответ человека · каталог) → явное «да» → запись. В карточке же строки <code>.gitignore</code> (<code>.qwen/hooks/</code>, <code>.qwen/tmp/</code>). Setup <b>не коммитит</b> и не пушит; правки общих файлов (gates.json, knowledge) остаются локальными с пометкой «передать владельцу на коммит». После записи: подтвердить hook-блок при следующем старте сессии (разовый аппрув — без него контур не активен), перезапустить сессию, пробный прогон «шип &lt;КЛЮЧ&gt;». Секреты в project settings не переносятся.
+  </div>
+</section>
+
+<section id="timeline">
+  <h2>Версии: линия улучшений по аналогам</h2>
+  <p class="lead">Декабрьский ресёрч аналогов (`ship-kit-analogs.md`) подтвердил пустоту ниши — и дал четыре точечных усиления. Полная линия: 5.4.0 платформенные заметки → 5.5.0 MCP-знания → 5.6.0 роль logs → 5.7.0 квитанции гейтов → 5.8.0 setup для новичка → далее:</p>
+  <div class="timeline">
+    <div class="t-item"><div class="v">5.9.0 — gate-hardening</div><div class="d">fail-closed токен: привязка <code>run</code>/<code>slot</code>, deny «токен битый: run», свежая сверка перед каждым необратимым, канон-строка в карточке, <code>source</code>/<code>run</code> в квитанции (образец — run-gemini #541)</div></div>
+    <div class="t-item"><div class="v">5.10.0 — run-state</div><div class="d">реестр слотов план-файла («факты сильнее записи», резюм сверяет только открытые) + строки ожидания и «что ждёт тебя» (образцы — spec-kit чекпоинты, Optio «Needs you»)</div></div>
+    <div class="t-item"><div class="v">5.11.0 — own-marker</div><div class="d">футер <code>— ship-kit · &lt;КЛЮЧ&gt;</code> на ответах PR — различение своих независимо от id-журнала (образец — Optio ignoreLogins)</div></div>
+    <div class="t-item"><div class="v">5.12.0 — guard-notes</div><div class="d">кап циклов фикса <code>fix-limit</code> (дефолт 2, эскалация human; образец — Optio auto-resume cap) + заметка-предостережение qwen-code-action</div></div>
+  </div>
+</section>
+
+<footer>
+  Источники: <code>skills/ship-kit/</code> (SKILL.md, reference.md, фазовые файлы), <code>skills/ship-kit-setup/</code> (hooks/ship-kit-gate.py), <code>dev/ship-kit/</code> (core/, stand/, docs/), <code>openspec/changes/</code> (gate-hardening · run-state · own-marker · guard-notes), <code>ship-kit-analogs.md</code>, <code>ship-kit-improvement-task.md</code>. Снимок на 20.12.2026; при изменении норм пересобирается вручную — канон: <code>dev/ship-kit/core/invariants.md</code>.
+</footer>
+
+</div>
