@@ -48,14 +48,20 @@ fi
 # блок профилей поставки: каталоги профилей (полный/конвенция) и
 # фазовые файлы скилла ship-kit существуют
 missing_profiles=""
-for d in ship-kit ship-kit-setup; do
+for d in ship-kit ship-kit-setup ship-kit-mcp-update; do
   [ -d "$HERE/../../../skills/$d" ] || missing_profiles="$missing_profiles $d"
 done
 for f in SKILL.md reference.md task.md pr.md ci.md ci-verify.md diagnose.md diagnose-build.md diagnose-deploy.md diagnose-verify.md; do
   [ -s "$HERE/../../../skills/ship-kit/$f" ] || missing_profiles="$missing_profiles ship-kit/$f"
 done
+# каталог апдейтера mcp-updater: файлы, маркеры ядра, триггер в description
+for f in SKILL.md reference.md; do
+  [ -s "$HERE/../../../skills/ship-kit-mcp-update/$f" ] || missing_profiles="$missing_profiles ship-kit-mcp-update/$f"
+done
+grep -q 'core:begin' "$HERE/../../../skills/ship-kit-mcp-update/reference.md" 2>/dev/null || missing_profiles="$missing_profiles ship-kit-mcp-update/reference.md(маркеры ядра)"
+grep -q 'обнови MCP' "$HERE/../../../skills/ship-kit-mcp-update/SKILL.md" 2>/dev/null || missing_profiles="$missing_profiles ship-kit-mcp-update/SKILL.md(триггер)"
 if [ -z "$missing_profiles" ]; then
-  echo "PASS профили поставки: полный/конвенция — каталоги и фазовые файлы на месте"
+  echo "PASS профили поставки: полный/конвенция — каталоги, фазовые файлы и апдейтер на месте"
   pass=$((pass+1))
 else
   echo "FAIL профили поставки: нет:$missing_profiles"
