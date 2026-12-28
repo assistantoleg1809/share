@@ -324,9 +324,16 @@ function render(){
     html+="<div class='tr-line'>"+(line||" ")+"</div>";
   }
   var sc=$("#screen");
-  var stick=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-40;
   sc.innerHTML=html;
-  if(stick)sc.scrollTop=sc.scrollHeight;
+  var crow=sc.children[T.cy];
+  var ct=crow?crow.offsetTop:0, cb=ct+(crow?crow.offsetHeight:0);
+  var nearBottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-160;
+  var cursorNear=cb>=sc.scrollTop-sc.clientHeight&&ct<=sc.scrollTop+2*sc.clientHeight;
+  if(nearBottom)sc.scrollTop=sc.scrollHeight;          // обычный поток — держим низ
+  else if(cursorNear){                                  // курсор чуть уехал — дотягиваем в поле зрения
+    if(cb>sc.scrollTop+sc.clientHeight)sc.scrollTop=cb-sc.clientHeight;
+    else if(ct<sc.scrollTop)sc.scrollTop=ct;
+  }                                                     // далеко вверх ушли читать историю — не дёргаем
   $("#tHint").textContent="курсор "+(T.cy+1)+":"+(T.cx+1)+" · Enter, стрелки, Ctrl+C — как в терминале";
 }
 
