@@ -67,7 +67,7 @@ const ROOT = path.resolve(ARG["runs-dir"] || path.join(WORKSPACE, ".qwen/tmp/shi
 const PAGES = path.resolve(ARG.pages || WORKSPACE);
 const TOKEN = ARG.token || null;
 const DRY_OPEN = !!ARG["dry-open"];
-const VERSION = "0.2.2";
+const VERSION = "0.2.3";
 /* редакторы — встроенные дефолты; ship-kit-bridge.json (профиль машины) переопределяет по ключам */
 let EDITORS = {
   zed: { cli: "zed", apps: ["Zed"] },
