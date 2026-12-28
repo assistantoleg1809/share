@@ -294,12 +294,25 @@ function sgr(raw){
 var rafT=null;
 function schedule(){if(rafT)return;rafT=requestAnimationFrame(render);}
 function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;")}
+var BASE_FONT=12.5;
+function measureCharW(sc){ // ширина символа строго при базовом fontSize — иначе масштаб «мигает» между кадрами
+  var probe=document.createElement("span");
+  probe.textContent="0000000000";
+  probe.style.position="absolute";probe.style.whiteSpace="pre";probe.style.visibility="hidden";
+  probe.style.fontSize=BASE_FONT+"px";
+  sc.appendChild(probe);
+  var w=probe.offsetWidth/10||7.5;
+  probe.remove();
+  return w;
+}
 function render(){
   rafT=null;
   if(!T.dirty)return;T.dirty=false;
   var html="";
+  var maxCols=1;
   for(var y=0;y<T.rows.length;y++){
     var row=T.rows[y],line="",buf="",openCls=null,open=false;
+    if(row.length>maxCols)maxCols=row.length;
     for(var x=0;x<row.length;x++){
       var cell=row[x]||{c:" ",fg:null,bo:false};
       var cls=(cell.fg?cell.fg:"")+(cell.bo?(cell.fg?" bo":"bo"):"");
@@ -318,6 +331,13 @@ function render(){
   }
   var sc=$("#screen");
   sc.innerHTML=html;
+  // fit-to-width: PTY у expect — «0 0», qwen рисует 80 колонок; чтобы не свайпать,
+  // вписываем отрисованный контент в ширину панели уменьшением шрифта (как fit в xterm.js)
+  var charW=measureCharW(sc);
+  var fitCols=Math.max(20,Math.floor((sc.clientWidth-28)/charW));
+  var scaled=false;
+  if(maxCols>fitCols){sc.style.fontSize=(Math.max(8,Math.round(BASE_FONT*fitCols/maxCols*10)/10))+"px";scaled=true;}
+  else if(sc.style.fontSize)sc.style.fontSize="";
   var crow=sc.children[T.cy];
   var ct=crow?crow.offsetTop:0, cb=ct+(crow?crow.offsetHeight:0);
   var nearBottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-160;
@@ -327,8 +347,9 @@ function render(){
     if(cb>sc.scrollTop+sc.clientHeight)sc.scrollTop=cb-sc.clientHeight;
     else if(ct<sc.scrollTop)sc.scrollTop=ct;
   }                                                     // далеко вверх ушли читать историю — не дёргаем
-  $("#tHint").textContent="курсор "+(T.cy+1)+":"+(T.cx+1)+" · строк "+T.rows.length+" · посл.кадр "+(window.__lastFrameSize||0)+"Б · Enter, стрелки, Ctrl+C — как в терминале";
+  $("#tHint").textContent="курсор "+(T.cy+1)+":"+(T.cx+1)+" · строк "+T.rows.length+" · колонок "+maxCols+(scaled?"→"+fitCols:"")+" · посл.кадр "+(window.__lastFrameSize||0)+"Б";
 }
+window.addEventListener("resize",function(){schedule();});
 
 /* ═══ соединения ═══ */
 var ws=null,wsWant=true;
