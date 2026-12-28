@@ -17,7 +17,7 @@
 
 - [x] 3.1 `dev/ship-kit/stand/check.sh`: детерминированный блок self-check — мини-проект из поставки (движок+скрипт+settings.json+gates.json), прогон скрипта, ожидание «КОНТУР:» и PASS, отсутствие FAIL; очистка временного каталога. Верификация: прогон check.sh — новый PASS, регресс зелёный.
 - [x] 3.2 `openspec validate self-check --strict` — valid; `python3 dev/ship-kit/core/build.py --check` — 0 drift. Верификация: вывод команд.
-- [ ] 3.3 Коммит + ff-мерж в v4 + пуш в оба ремоута: `feat(skills): change self-check применён — ship-kit 5.15.0: скрипт самопроверки контура check-contour.sh (статика+проба движка, живой тест подхвата через git push --dry-run)`. Верификация: `git log -1`; ls-remote обоих ремоутов = HEAD.
+- [x] 3.3 Коммит + ff-мерж в v4 + пуш в оба ремоута: `feat(skills): change self-check применён — ship-kit 5.15.0: скрипт самопроверки контура check-contour.sh (статика+проба движка, живой тест подхвата через git push --dry-run)`. Верификация: `git log -1`; ls-remote обоих ремоутов = HEAD.
 
 ## Workflow follow-up
 
