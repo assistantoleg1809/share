@@ -68,6 +68,20 @@ else
   fail=$((fail+1))
 fi
 
+# блок contour-check: read-only режим проверки контура в setup
+cc_missing=""
+for s in 'проверь контур' 'GATE: none'; do
+  grep -q "$s" "$HERE/../../../skills/ship-kit-setup/SKILL.md" 2>/dev/null || cc_missing="$cc_missing SKILL.md:$s"
+done
+grep -q 'Проверка контура' "$HERE/../../../skills/ship-kit-setup/reference.md" 2>/dev/null || cc_missing="$cc_missing reference.md:Проверка-контура"
+if [ -z "$cc_missing" ]; then
+  echo "PASS contour-check: режим проверки контура в setup (SKILL.md + reference.md)"
+  pass=$((pass+1))
+else
+  echo "FAIL contour-check: нет:$cc_missing"
+  fail=$((fail+1))
+fi
+
 # блок фронтматтера: description закавычен (валидный YAML)
 bad_fm=""
 for f in "$HERE"/../../../skills/ship-kit*/SKILL.md; do
