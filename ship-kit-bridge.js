@@ -28,6 +28,9 @@
  *   node ship-kit-bridge.js [--workspace .] [--port 7788] [--host 127.0.0.1]
  *     [--cmd qwen] [--session ship-kit] [--mode auto]
  *     [--runs-dir <dir>] [--pages <dir>] [--token <bearer>] [--dry-open]
+ *     [--config <file>]  JSON с editors — профиль машины; поиск по умолчанию:
+ *     ship-kit-bridge.json рядом со скриптом, затем в workspace. Приоритет:
+ *     CLI-флаг > конфиг > встроенный дефолт.
  *
  * Безопасность: слушает только заданный host (дефолт 127.0.0.1); «авто-да» нет —
  * гейты остаются за человеком (мост только транспорт); токен — опционально;
@@ -64,8 +67,9 @@ const ROOT = path.resolve(ARG["runs-dir"] || path.join(WORKSPACE, ".qwen/tmp/shi
 const PAGES = path.resolve(ARG.pages || WORKSPACE);
 const TOKEN = ARG.token || null;
 const DRY_OPEN = !!ARG["dry-open"];
-const VERSION = "0.1.1";
-const EDITORS = {
+const VERSION = "0.2.0";
+/* редакторы — встроенные дефолты; ship-kit-bridge.json (профиль машины) переопределяет по ключам */
+let EDITORS = {
   zed: { cli: "zed", apps: ["Zed"] },
   cursor: { cli: "cursor", apps: ["Cursor"] },
   vscode: { cli: "code", apps: ["Visual Studio Code"] },
@@ -73,6 +77,46 @@ const EDITORS = {
   idea: { cli: "idea", apps: ["IntelliJ IDEA", "IntelliJ IDEA Ultimate", "IntelliJ IDEA CE", "IntelliJ IDEA Community Edition"] },
   trae: { cli: "trae", apps: ["Trae"] }
 };
+const CONFIG = { path: null, warnings: [] };
+function configWarn(msg) { CONFIG.warnings.push(msg); log("конфиг: предупреждение — " + msg); }
+function validEditorName(n) { return typeof n === "string" && /^[A-Za-z0-9 ._-]+$/.test(n); }
+function validCli(c) { return typeof c === "string" && c.length > 0 && c.length < 512 && c.indexOf("\u0000") < 0 && c.charAt(0) !== "-"; }
+function loadConfig() {
+  const explicit = ARG.config ? path.resolve(String(ARG.config)) : null;
+  const candidates = explicit ? [explicit]
+    : [path.join(__dirname, "ship-kit-bridge.json"), path.join(WORKSPACE, "ship-kit-bridge.json")];
+  let cfgPath = null;
+  for (const p of candidates) { try { if (fs.statSync(p).isFile()) { cfgPath = p; break; } } catch (e) {} }
+  if (!cfgPath) { if (explicit) die("конфиг не найден: " + explicit); return; }
+  let o = null;
+  try { o = JSON.parse(fs.readFileSync(cfgPath, "utf8")); } catch (e) {
+    if (explicit) die("конфиг не парсится (JSON): " + cfgPath + " — " + e.message);
+    configWarn("битый JSON, игнорирую: " + cfgPath); return;
+  }
+  if (!o || typeof o !== "object" || Array.isArray(o)) {
+    if (explicit) die("конфиг " + cfgPath + ": верхний уровень не объект");
+    configWarn("верхний уровень не объект, игнорирую: " + cfgPath); return;
+  }
+  CONFIG.path = cfgPath;
+  for (const k of Object.keys(o)) if (k !== "editors") configWarn("неизвестный ключ «" + k + "» — игнорирую");
+  const ed = o.editors;
+  if (ed === undefined || ed === null) return;
+  if (typeof ed !== "object" || Array.isArray(ed)) {
+    if (explicit) die("конфиг " + cfgPath + ": editors не объект");
+    configWarn("editors не объект, весь ключ игнорирую"); return;
+  }
+  for (const name of Object.keys(ed)) {
+    const val = ed[name];
+    if (val === null) { delete EDITORS[name]; continue; }
+    const bad = msg => configWarn("редактор «" + name + "»: " + msg + " — скип");
+    if (!val || typeof val !== "object" || Array.isArray(val)) { bad("нужен объект {cli, apps?}"); continue; }
+    if (!validCli(val.cli)) { bad("cli — непустая строка"); continue; }
+    let apps = val.apps === undefined ? [] : val.apps;
+    if (!Array.isArray(apps) || !apps.every(a => typeof a === "string" && (a.charAt(0) === "/" ? (a.endsWith(".app") && a.length < 512) : validEditorName(a)))) { bad("apps — массив имён или абсолютных .app-путей"); continue; }
+    if (!validEditorName(name)) { bad("имя вне алфавита A-Za-z0-9 ._-"); continue; }
+    EDITORS[name] = { cli: val.cli, apps: apps };
+  }
+}
 const ALLOW_ORIGIN = ARG["allow-origin"] || "*";
 
 function log() { console.log.apply(console, ["[bridge]"].concat([].slice.call(arguments))); }
@@ -228,10 +272,16 @@ const TERM = {
   mode: null, child: null, clients: new Set(),
   decoder: new StringDecoder("utf8"),
   outFile: path.join(os.tmpdir(), "ship-kit-bridge-" + process.pid + ".term.log"),
-  tailPos: 0, tailTimer: null
+  tailPos: 0, tailTimer: null,
+  buf: [], bufLen: 0, BUF_MAX: 48000, lastDeadNotice: 0
 };
-function termBroadcast(text) {
+function bufPush(text) {
+  TERM.buf.push(text); TERM.bufLen += text.length;
+  while (TERM.bufLen > TERM.BUF_MAX && TERM.buf.length) TERM.bufLen -= TERM.buf.shift().length;
+}
+function termBroadcast(text, opts) {
   if (!text) return;
+  if (!(opts && opts.nobuf)) bufPush(text);
   for (const c of TERM.clients) wsSend(c, text);
 }
 function tmuxExec(args, cb) {
@@ -269,7 +319,13 @@ function tmuxInput(data) {
   flush();
 }
 function childInput(data) {
-  if (TERM.child && TERM.child.stdin && TERM.child.stdin.writable) TERM.child.stdin.write(data);
+  if (TERM.child && TERM.child.stdin && TERM.child.stdin.writable) { TERM.child.stdin.write(data); return; }
+  // ввод в мёртвую сессию молча терялся — печатать было «не видно» без всякого объяснения
+  const now = Date.now();
+  if (now - TERM.lastDeadNotice > 4000) {
+    TERM.lastDeadNotice = now;
+    termBroadcast("\r\n\x1b[90m[мост: сессия завершена — вводу некуда; ⟳ сессия или POST /term/restart]\x1b[0m\r\n", { nobuf: true });
+  }
 }
 function termInput(data) {
   if (TERM.mode === "tmux") tmuxInput(data);
@@ -307,6 +363,8 @@ function tclWord(w) {
 function termStart() {
   if (TERM.child) { try { TERM.child.kill(); } catch (e) {} TERM.child = null; }
   if (TERM.tailTimer) clearInterval(TERM.tailTimer);
+  TERM.buf = []; TERM.bufLen = 0;
+  termBroadcast("\x1b[2J\x1b[H", { nobuf: true }); // подключённые клиенты начинают с чистого экрана
   let mode = MODE;
   if (mode === "auto") {
     mode = "child";
@@ -316,6 +374,8 @@ function termStart() {
   }
   TERM.mode = mode;
   const env = Object.assign({}, process.env, { TERM: "xterm-256color", COLUMNS: "120", LINES: "34" });
+  // без UTF-8-локали readline в PTY разбирает кириллицу побайтово — каша в эхе и перерисовках
+  if (!env.LANG && !env.LC_ALL) env.LANG = process.platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8";
   if (mode === "tmux") {
     // всегда (пере)цепляем pipe-pane к нашему файлу и шлём снимок экрана:
     // сессия могла жить до моста или остаться от прошлого запуска
@@ -398,6 +458,9 @@ function handleTermWS(req, socket) {
     "Sec-WebSocket-Accept: " + wsAccept(key) + "\r\n\r\n");
   socket.setNoDelay(true);
   TERM.clients.add(socket);
+  // снапшот: в expect/child/script вывод до первого клиента терялся —
+  // страница подключалась к пустому экрану без промпта и истории
+  if (TERM.buf.length) wsSend(socket, "\x1b[2J\x1b[H" + TERM.buf.join(""));
   socket.on("close", () => TERM.clients.delete(socket));
   socket.on("error", () => TERM.clients.delete(socket));
   let buf = Buffer.alloc(0), frag = null;
@@ -486,21 +549,23 @@ function serveStatic(res, file) {
 function cliOnPath(bin) {
   try { return spawnSync("sh", ["-c", 'command -v "$1"', "sh", bin], { timeout: 3000 }).status === 0; } catch (e) { return false; }
 }
-function appPath(name) {
+function appPath(a) {
+  // абсолютный путь до .app (кастомные каталоги Toolbox) или имя в стандартных каталогах
+  if (a.charAt(0) === "/") return a.endsWith(".app") && fs.existsSync(a) ? a : null;
   for (const base of ["/Applications", path.join(os.homedir(), "Applications")]) {
-    const p = path.join(base, name + ".app");
+    const p = path.join(base, a + ".app");
     if (fs.existsSync(p)) return p;
   }
   return null;
 }
 function spawnOpen(res, cmd, args, apps) {
-  // ответ только после проверки: CLI нет в PATH → на macOS фолбэк open -a <Приложение>;
+  // ответ только после проверки: CLI нет в PATH → на macOS фолбэк open -a <приложение>;
   // нет ни CLI, ни приложения — честная 503 (spawn-ошибка асинхронна, после json её уже не поймать)
   if (!cliOnPath(cmd)) {
     const app = process.platform === "darwin" && apps ? apps.map(appPath).find(Boolean) : null;
     if (app) {
       log("open: CLI " + cmd + " не найден → open -a " + path.basename(app, ".app"));
-      cmd = "open"; args = ["-a", path.basename(app, ".app")].concat(args);
+      cmd = "open"; args = ["-a", app].concat(args);
     } else {
       json(res, 503, { ok: false, error: cmd + " не найден в PATH" + (apps && apps.length ? ", приложение тоже не установлено (" + apps.join(", ") + ")" : "") });
       return;
@@ -539,7 +604,9 @@ const server = http.createServer((req, res) => {
     if (!authOK(req, url)) { json(res, 401, { error: "bad token" }); return; }
     json(res, 200, {
       version: VERSION, mode: TERM.mode, session: SESSION, workspace: WORKSPACE,
-      runsRoot: ROOT, runs: STATE ? STATE.runs : []
+      runsRoot: ROOT, runs: STATE ? STATE.runs : [],
+      config: CONFIG.path ? { path: CONFIG.path, warnings: CONFIG.warnings } : null,
+      editors: Object.keys(EDITORS)
     });
     return;
   }
@@ -595,12 +662,14 @@ server.on("upgrade", (req, socket) => {
 /* ── main ────────────────────────────────────────────────────────────── */
 function main() {
   if (!fs.existsSync(WORKSPACE)) die("workspace не найден: " + WORKSPACE);
+  loadConfig();
   server.listen(PORT, HOST, () => {
     log("ship-kit bridge " + VERSION);
     log("страница:      http://" + HOST + ":" + PORT + "/");
     log("терминал:      ws://" + HOST + ":" + PORT + "/term · режим " + MODE + " → " + (TERM.mode || "?"));
     log("план-файлы:    " + ROOT);
     log("команда:       " + CMD.join(" "));
+    log("конфиг:        " + (CONFIG.path ? CONFIG.path + " · редакторов: " + Object.keys(EDITORS).length : "не найден — встроенные дефолты"));
     if (TOKEN) log("токен:         включён (Bearer или ?token=)");
     if (DRY_OPEN) log("open:          dry-run");
   });

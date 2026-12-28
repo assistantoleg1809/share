@@ -53,6 +53,7 @@
   .ed{cursor:pointer;font:600 11.5px var(--mono);color:var(--muted);border:1px solid var(--line);
     border-radius:999px;padding:4px 11px;background:var(--panel2);user-select:none}
   .ed.on{color:#fff;border-color:rgba(91,155,255,.6);background:rgba(91,155,255,.16)}
+  .edrow{display:contents}
 
   .console{border:1px solid var(--line);border-radius:16px;overflow:hidden;
     background:linear-gradient(180deg,#111a2b,#0d1421);box-shadow:0 30px 80px -40px rgba(0,0,0,.8);
@@ -156,11 +157,7 @@
       <span class="chip" id="cState"><span class="dot"></span>/state</span>
       <span class="chip">прогонов: <b id="hRuns">0</b></span>
       <span class="chip">очередь: <b id="hQ">0</b></span>
-      <span class="ed" data-ed="zed">Zed</span>
-      <span class="ed" data-ed="cursor">Cursor</span>
-      <span class="ed" data-ed="vscode">VS Code</span>
-      <span class="ed" data-ed="idea">JetBrains</span>
-      <span class="ed" data-ed="trae">Trae</span>
+      <span class="edrow" id="edrow"></span>
       <button class="btn btn-go" id="btnIde">⌘ открыть IDE</button>
       <button class="btn btn-ghost" id="btnTerm">▸ терминал</button>
       <button class="btn btn-ghost" id="btnRestart">⟳ сессия</button>
@@ -405,6 +402,7 @@ function notify(e){
 }
 function renderState(){
   if(!STATE){return;}
+  renderEds();
   $("#hMode").textContent="· режим "+(STATE.mode||"?")+" · "+(STATE.workspace||"");
   $("#tMode").textContent=STATE.mode||"—";
   $("#tCmd").textContent="qwen (см. --cmd моста)";
@@ -460,19 +458,30 @@ function renderState(){
 }
 
 /* ═══ кнопки ═══ */
-var editor="zed";
-Array.prototype.forEach.call(document.querySelectorAll(".ed"),function(el){
-  el.onclick=function(){
-    Array.prototype.forEach.call(document.querySelectorAll(".ed"),function(x){x.classList.remove("on")});
-    el.classList.add("on");editor=el.getAttribute("data-ed");
-  };
-});
+var editor=null;
+var EDLBL={zed:"Zed",cursor:"Cursor",vscode:"VS Code",code:"Code",idea:"JetBrains",trae:"Trae"};
+function renderEds(){
+  var eds=(STATE&&STATE.editors)||[];
+  if(!editor||eds.indexOf(editor)<0)editor=eds.length?eds[0]:null;
+  var rr=$("#edrow");
+  rr.innerHTML=eds.map(function(k){
+    return "<span class='ed"+(k===editor?" on":"")+"' data-ed='"+k+"'>"+esc(EDLBL[k]||k)+"</span>";
+  }).join("");
+  Array.prototype.forEach.call(rr.querySelectorAll(".ed"),function(el){
+    el.onclick=function(){
+      editor=el.getAttribute("data-ed");
+      Array.prototype.forEach.call(rr.querySelectorAll(".ed"),function(x){x.classList.remove("on")});
+      el.classList.add("on");
+    };
+  });
+}
 function post(path,body){
   return fetch(BASE+path+(TOKEN?"?token="+TOKEN:""),{
     method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify(body)
   }).then(function(r){return r.json();});
 }
 $("#btnIde").onclick=function(){
+  if(!editor){toast("редакторы ещё не известны — нет ответа /state");return;}
   post("/open/ide",{editor:editor,path:STATE&&STATE.workspace})
     .then(function(j){toast(j.ok?("мост: "+(j.dry?"dry-run: ":"")+"редактор "+editor):("ошибка: "+(j.error||"")),(j.cmd||""));})
     .catch(function(){toast("мост не найден (127.0.0.1:7788)");});
