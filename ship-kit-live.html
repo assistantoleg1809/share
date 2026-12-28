@@ -334,7 +334,7 @@ function render(){
     if(cb>sc.scrollTop+sc.clientHeight)sc.scrollTop=cb-sc.clientHeight;
     else if(ct<sc.scrollTop)sc.scrollTop=ct;
   }                                                     // далеко вверх ушли читать историю — не дёргаем
-  $("#tHint").textContent="курсор "+(T.cy+1)+":"+(T.cx+1)+" · Enter, стрелки, Ctrl+C — как в терминале";
+  $("#tHint").textContent="курсор "+(T.cy+1)+":"+(T.cx+1)+" · строк "+T.rows.length+" · посл.кадр "+(window.__lastFrameSize||0)+"Б · Enter, стрелки, Ctrl+C — как в терминале";
 }
 
 /* ═══ соединения ═══ */
@@ -348,8 +348,8 @@ function connectWS(){
   ws.onopen=function(){chip("#cWs",true,"терминал WS");};
   ws.onmessage=function(ev){
     KRECV++;keyStat();
-    if(typeof ev.data==="string")feed(ev.data);
-    else{var dec=new TextDecoder();feed(dec.decode(new Uint8Array(ev.data)));}
+    if(typeof ev.data==="string"){window.__lastFrameSize=ev.data.length;feed(ev.data);}
+    else{var dec=new TextDecoder();var s=dec.decode(new Uint8Array(ev.data));window.__lastFrameSize=s.length;feed(s);}
   };
   ws.onclose=function(){chip("#cWs",false,"терминал WS: нет моста — node ship-kit-bridge.js");setTimeout(connectWS,2500);};
   ws.onerror=function(){try{ws.close();}catch(e){}};
