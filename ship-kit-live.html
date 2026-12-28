@@ -174,6 +174,7 @@
       <div class="tbar">
         <span>режим: <b id="tMode">—</b></span><span>команда: <b id="tCmd">—</b></span>
         <span>прогонов в файле: <b id="tRuns">—</b></span>
+        <span>клавиши: <b id="tKeys">0</b> · кадры: <b id="tFrames">0</b></span>
         <span id="tHint">Enter, стрелки, Ctrl+C — как в терминале</span>
       </div>
     </div>
@@ -339,13 +340,16 @@ function connectWS(){
   ws.binaryType="arraybuffer";
   ws.onopen=function(){chip("#cWs",true,"терминал WS");};
   ws.onmessage=function(ev){
+    KRECV++;keyStat();
     if(typeof ev.data==="string")feed(ev.data);
     else{var dec=new TextDecoder();feed(dec.decode(new Uint8Array(ev.data)));}
   };
   ws.onclose=function(){chip("#cWs",false,"терминал WS: нет моста — node ship-kit-bridge.js");setTimeout(connectWS,2500);};
   ws.onerror=function(){try{ws.close();}catch(e){}};
 }
-function send(s){if(ws&&ws.readyState===1){ws.send(s);}}
+var KSENT=0,KRECV=0;
+function keyStat(){$("#tKeys").textContent=KSENT;$("#tFrames").textContent=KRECV;}
+function send(s){if(ws&&ws.readyState===1){KSENT++;keyStat();ws.send(s);}}
 $("#screen").addEventListener("keydown",function(e){
   var seq=null;
   if(e.ctrlKey&&!e.metaKey&&!e.altKey){
