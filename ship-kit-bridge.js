@@ -67,7 +67,7 @@ const ROOT = path.resolve(ARG["runs-dir"] || path.join(WORKSPACE, ".qwen/tmp/shi
 const PAGES = path.resolve(ARG.pages || WORKSPACE);
 const TOKEN = ARG.token || null;
 const DRY_OPEN = !!ARG["dry-open"];
-const VERSION = "0.2.1";
+const VERSION = "0.2.2";
 /* редакторы — встроенные дефолты; ship-kit-bridge.json (профиль машины) переопределяет по ключам */
 let EDITORS = {
   zed: { cli: "zed", apps: ["Zed"] },
@@ -429,12 +429,16 @@ function wsSendRaw(socket, buf) {
   try { socket.write(buf); } catch (e) {}
 }
 function wsSend(socket, text) {
-  // чанками ≤ 16 КБ — только короткая длина (без 64-бит path)
+  // чанками ≤ 16 КБ — только короткая длина (без 64-бит path);
+  // граница чанка откатывается до начала кодпоинта: разрезанный UTF-8 = невалидный кадр,
+  // браузер обязан закрыть соединение с 1007 (Safari так и делал — «перемигивание» чипа)
   const total = Buffer.from(text, "utf8");
   let off = 0;
   do {
-    const chunk = total.slice(off, off + 16384);
-    off += 16384;
+    let end = Math.min(off + 16384, total.length);
+    if (end < total.length) while (end > off + 1 && (total[end] & 0xC0) === 0x80) end--;
+    const chunk = total.slice(off, end);
+    off = end;
     const len = chunk.length;
     let head;
     if (len < 126) head = Buffer.from([0x81, len]);
@@ -458,11 +462,12 @@ function handleTermWS(req, socket) {
     "Sec-WebSocket-Accept: " + wsAccept(key) + "\r\n\r\n");
   socket.setNoDelay(true);
   TERM.clients.add(socket);
+  const ping = setInterval(() => wsSendRaw(socket, Buffer.from([0x89, 0])), 20000); // keepalive: зомби-сокет после сна/полуоткрытия умирает быстро, браузер понгует сам
   // снапшот: в expect/child/script вывод до первого клиента терялся —
   // страница подключалась к пустому экрану без промпта и истории
   if (TERM.buf.length) wsSend(socket, "\x1b[2J\x1b[H" + TERM.buf.join(""));
-  socket.on("close", () => TERM.clients.delete(socket));
-  socket.on("error", () => TERM.clients.delete(socket));
+  socket.on("close", () => { TERM.clients.delete(socket); clearInterval(ping); });
+  socket.on("error", () => { TERM.clients.delete(socket); clearInterval(ping); });
   let buf = Buffer.alloc(0), frag = null;
   socket.on("data", (chunk) => {
     buf = Buffer.concat([buf, chunk]);

@@ -174,7 +174,7 @@
       <div class="tbar">
         <span>режим: <b id="tMode">—</b></span><span>команда: <b id="tCmd">—</b></span>
         <span>прогонов в файле: <b id="tRuns">—</b></span>
-        <span>клавиши: <b id="tKeys">0</b> · кадры: <b id="tFrames">0</b></span>
+        <span>клавиши: <b id="tKeys">0</b> · дроп <b id="tDrop">0</b> · кадры: <b id="tFrames">0</b></span>
         <span id="tHint">Enter, стрелки, Ctrl+C — как в терминале</span>
       </div>
     </div>
@@ -354,10 +354,15 @@ function connectWS(){
   ws.onclose=function(){chip("#cWs",false,"терминал WS: нет моста — node ship-kit-bridge.js");setTimeout(connectWS,2500);};
   ws.onerror=function(){try{ws.close();}catch(e){}};
 }
-var KSENT=0,KRECV=0;
-function keyStat(){$("#tKeys").textContent=KSENT;$("#tFrames").textContent=KRECV;}
-function send(s){if(ws&&ws.readyState===1){KSENT++;keyStat();ws.send(s);}}
+var KSENT=0,KRECV=0,KDROP=0;
+function keyStat(){$("#tKeys").textContent=KSENT;$("#tDrop").textContent=KDROP;$("#tFrames").textContent=KRECV;}
+function send(s){
+  if(ws&&ws.readyState===1){KSENT++;ws.send(s);}
+  else{KDROP++;} // сокет не открыт — клавиша молча терялась; теперь считаем
+  keyStat();
+}
 $("#screen").addEventListener("keydown",function(e){
+  if(e.isComposing)return; // IME: keydown с composing — не терминальный ввод
   var seq=null;
   if(e.ctrlKey&&!e.metaKey&&!e.altKey){
     var k=e.key.toLowerCase();
@@ -528,7 +533,7 @@ setInterval(refreshState,4000);
 connectSSE();
 $("#screen").focus();
 
-window.__term={feed:feed,snapshot:function(){return {rows:T.rows.length,cy:T.cy,cx:T.cx,cell:function(y,x){var c=(T.rows[y]||[])[x];return c?{c:c.c,fg:c.fg,bo:c.bo}:null;}};}};
+window.__term={feed:feed,send:send,wsState:function(){return ws?ws.readyState:-1;},snapshot:function(){return {rows:T.rows.length,cy:T.cy,cx:T.cx,cell:function(y,x){var c=(T.rows[y]||[])[x];return c?{c:c.c,fg:c.fg,bo:c.bo}:null;}};}};
 })();
 </script>
 </body>
