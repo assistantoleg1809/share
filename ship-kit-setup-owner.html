@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ship-kit-setup — что требуется от владельца проекта</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#ffffff; --ink:#1c2330; --muted:#5b6575; --line:#e3e7ee;
+    --task:#2563eb; --pr:#b45309; --ci:#7c3aed; --diag:#dc2626; --core:#059669;
+    --amber-bg:#fff7ed; --blue-bg:#eff6ff; --violet-bg:#f5f3ff; --red-bg:#fef2f2; --green-bg:#ecfdf5;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+  .wrap{max-width:1060px;margin:0 auto;padding:0 20px 80px}
+  header.top{background:#111827;color:#f9fafb;padding:34px 20px 26px}
+  header.top .wrap{padding-bottom:0}
+  h1{margin:0;font-size:30px;letter-spacing:-.02em}
+  .sub{color:#9ca3af;margin-top:8px;font-size:15px;max-width:80ch}
+  .badges{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+  .badge{background:#1f2937;border:1px solid #374151;color:#e5e7eb;border-radius:999px;
+    padding:4px 12px;font-size:13px}
+  .badge b{color:#fbbf24}
+  nav.chips{position:sticky;top:0;z-index:5;background:rgba(246,247,249,.95);backdrop-filter:blur(6px);
+    border-bottom:1px solid var(--line);padding:10px 0;margin-bottom:8px}
+  nav.chips .wrap{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:0;align-items:center}
+  .chip{font-size:13px;color:var(--muted);text-decoration:none;border:1px solid var(--line);
+    background:var(--card);border-radius:999px;padding:5px 12px;white-space:nowrap}
+  .chip:hover{color:var(--ink);border-color:#9aa4b2}
+  .chip.on{color:#fff;background:#111827;border-color:#111827}
+  .counter{margin-left:auto;font-size:12.5px;color:var(--muted);white-space:nowrap}
+  .slide{margin-top:34px;scroll-margin-top:70px}
+  .slide-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:12px}
+  .num{flex:0 0 auto;width:44px;height:44px;border-radius:12px;background:#111827;color:#fff;
+    font-size:20px;font-weight:800;display:flex;align-items:center;justify-content:center}
+  h2{font-size:22px;margin:2px 0 2px;letter-spacing:-.01em}
+  .role-tag{font-size:12.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .lead{color:var(--muted);margin:0 0 14px;max-width:78ch}
+  h3{font-size:16px;margin:16px 0 8px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+  .blue{border-left:4px solid var(--task)} .amber{border-left:4px solid var(--pr)}
+  .violet{border-left:4px solid var(--ci)} .red{border-left:4px solid var(--diag)}
+  .green{border-left:4px solid var(--core)}
+  .blue-b{background:var(--blue-bg)} .amber-b{background:var(--amber-bg)}
+  .violet-b{background:var(--violet-bg)} .red-b{background:var(--red-bg)}
+  .green-b{background:var(--green-bg)}
+  .pill{display:inline-block;border-radius:6px;padding:1px 8px;font-size:12.5px;font-weight:600;color:#fff}
+  .p-own{background:var(--pr)} .p-kit{background:var(--core)} .p-lock{background:var(--diag)}
+  .p-mut{background:#6b7280}
+  ul.tight{margin:8px 0;padding-left:20px}
+  ul.tight li{margin:5px 0}
+  ol.tight{margin:8px 0;padding-left:22px}
+  ol.tight li{margin:6px 0}
+  code{font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    background:#eef1f5;border-radius:5px;padding:1px 6px;white-space:nowrap}
+  pre{background:#111827;color:#e5e7eb;border-radius:10px;padding:14px 16px;overflow-x:auto;
+    font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:10px 0}
+  pre .c{color:#6b7280} pre .g{color:#34d399} pre .y{color:#fbbf24}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);
+    border-radius:10px;overflow:hidden;font-size:14px;margin:10px 0}
+  th{background:#eef1f5;text-align:left;padding:8px 12px;font-weight:600;border-bottom:1px solid var(--line)}
+  td{padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  .flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:10px;margin:14px 0}
+  .fbox{flex:1 1 128px;min-width:128px;border-radius:10px;padding:10px 12px;font-size:13.5px;
+    border:1px solid var(--line);background:var(--card)}
+  .fbox b{display:block;font-size:13px;margin-bottom:3px}
+  .fbox .who{font-size:11.5px;font-weight:700;color:#fff;border-radius:5px;padding:1px 6px;display:inline-block}
+  .arrow{align-self:center;color:#9aa4b2;font-size:18px;flex:0 0 auto}
+  .check{list-style:none;padding:0;margin:10px 0}
+  .check li{margin:8px 0;background:var(--card);border:1px solid var(--line);border-radius:10px;
+    padding:10px 14px 10px 44px;position:relative}
+  .check input{position:absolute;left:12px;top:11px;width:18px;height:18px;accent-color:#059669}
+  .check li:has(input:checked){opacity:.55}
+  .check li:has(input:checked) label{text-decoration:line-through}
+  .check label{cursor:pointer}
+  .note{border-left:4px solid var(--pr);background:var(--amber-bg);border-radius:10px;
+    padding:12px 16px;margin:12px 0;font-size:14.5px}
+  .kbd{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#eef1f5;
+    border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 7px;white-space:nowrap}
+  footer{margin-top:56px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:16px}
+  @media (max-width:640px){
+    h1{font-size:24px}
+    .flow{flex-direction:column}
+    .arrow{transform:rotate(90deg);align-self:flex-start;margin-left:18px}
+    .slide-head{gap:10px}
+    .num{width:36px;height:36px;font-size:16px;border-radius:10px}
+  }
+  @media print{
+    nav.chips,.counter{display:none}
+    .slide{break-inside:avoid;page-break-inside:avoid}
+    body{background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    pre{background:#f3f4f6;color:#1c2330}
+    pre .c{color:#5b6575}
+    pre .g,pre .y,pre .b,pre .r{color:#1c2330}
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <h1>ship-kit-setup — что требуется от владельца проекта</h1>
+    <div class="sub">Владелец — тот, кто подключает ship-kit к целевому проекту и несёт конвенцию в git. Setup генерирует каталог <code style="color:#fbbf24">ship-kit/</code> и контур гейтов, но <b>не коммитит и не пушит</b> — перенос в git, аппрувы и сопровождение каталога остаются за человеком. Слайды листаются клавишами <span class="kbd">←</span> <span class="kbd">→</span>.</div>
+    <div class="badges">
+      <span class="badge">роль: <b>владелец</b></span>
+      <span class="badge">скилл: <b>ship-kit-setup</b></span>
+      <span class="badge">не фаза конвейера — вызывается человеком напрямую</span>
+      <span class="badge">снимок: 27.12.2026</span>
+    </div>
+  </div>
+</header>
+
+<nav class="chips" aria-label="Навигация по слайдам">
+  <div class="wrap">
+    <a class="chip" href="#s0">Карта</a>
+    <a class="chip" href="#s1">1 · Материалы</a>
+    <a class="chip" href="#s2">2 · Вызов setup</a>
+    <a class="chip" href="#s3">3 · Блок вопросов</a>
+    <a class="chip" href="#s4">4 · Карточка → «да»</a>
+    <a class="chip" href="#s5">5 · Коммит</a>
+    <a class="chip" href="#s6">6 · Активация</a>
+    <a class="chip" href="#s7">7 · Сопровождение</a>
+    <a class="chip" href="#s8">Границы</a>
+    <a class="chip" href="#s9">Чек-лист</a>
+    <span class="counter"><span id="cur">0</span>/<span id="total">10</span></span>
+  </div>
+</nav>
+
+<div class="wrap">
+
+<section class="slide" id="s0">
+  <h2>Карта: пять шагов владельца</h2>
+  <p class="lead">Setup — генератор: сбор фактов → один блок вопросов → карточка-превью → запись. Владелец отвечает за вход (материалы), решения (ответы, «да») и за git (коммит каталога). Каждый шаг ниже — отдельный слайд.</p>
+  <div class="flow">
+    <div class="fbox"><b>Материалы</b>файл проектов · OpenSpec · вставки<span class="who" style="background:var(--pr);margin-top:6px">владелец</span></div>
+    <div class="arrow">→</div>
+    <div class="fbox"><b>«настрой ship-kit»</b>сбор фактов · пробы python3/npx/uvx/docker<span class="who" style="background:var(--core);margin-top:6px">setup</span></div>
+    <div class="arrow">→</div>
+    <div class="fbox"><b>Один блок вопросов</b>роли · джобы · стенды · DoD · строгий режим · версии<span class="who" style="background:var(--pr);margin-top:6px">владелец</span></div>
+    <div class="arrow">→</div>
+    <div class="fbox"><b>Карточка-превью</b>дерево + источники + diff → «да»<span class="who" style="background:var(--pr);margin-top:6px">владелец</span></div>
+    <div class="arrow">→</div>
+    <div class="fbox"><b>Запись</b>каталог · движок · хук · пины · read-back<span class="who" style="background:var(--core);margin-top:6px">setup</span></div>
+    <div class="arrow">→</div>
+    <div class="fbox"><b>Коммит в git</b>ship-kit/ + .gitignore — руками<span class="who" style="background:var(--pr);margin-top:6px">владелец</span></div>
+    <div class="arrow">→</div>
+    <div class="fbox"><b>Активация контура</b>аппрув hook-блока · перезапуск · «шип &lt;КЛЮЧ&gt;»<span class="who" style="background:var(--pr);margin-top:6px">владелец</span></div>
+  </div>
+  <div class="grid g2">
+    <div class="card green">
+      <h3><span class="pill p-kit">setup делает сам</span></h3>
+      <ul class="tight">
+        <li>читает материалы, <code>settings.json → mcpServers</code>, структуру репо (Jenkinsfile, <code>openspec/</code>), скиллы сессии</li>
+        <li>пробует готовность локально: <code>python3 --version</code>, <code>command -v npx/uvx/docker</code></li>
+        <li>пишет каталог <code>ship-kit/</code>, движок <code>.qwen/hooks/</code> (<code>cp -p</code> + <code>test -x</code>), секцию hooks merge-ем, пины stdio</li>
+        <li>сверяет запись read-back'ом и отчитывается строками <code>OK / WROTE / SKIPPED / GATE / SUMMARY</code></li>
+      </ul>
+    </div>
+    <div class="card blue">
+      <h3><span class="pill p-own">делает владелец</span></h3>
+      <ul class="tight">
+        <li>даёт материалы любого формата и отвечает на блок вопросов (или «не знаю» — честно)</li>
+        <li>проверяет карточку-превью и говорит явное «да» (гейт записи)</li>
+        <li><b>коммитит и пушит</b> каталог и строки <code>.gitignore</code> — setup этого не делает (deny)</li>
+        <li>аппрувует hook-блок, перезапускает сессию, гоняет пробный прогон</li>
+        <li>сопровождает каталог: правки участников, knowledge, обновления</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="s1">
+  <div class="slide-head">
+    <div class="num">1</div>
+    <div><h2>Подготовить материалы</h2><div class="role-tag">до вызова · собирает владелец</div></div>
+  </div>
+  <p class="lead">Материалы — всё, что описывает проект и релисный процесс. <b>Любой формат:</b> файл проектов, конфигурации/схемы проекта (например, OpenSpec со схемами под релисный процесс), вставки текста. Канонической формы нет — setup сам извлекает факты.</p>
+  <div class="grid g2">
+    <div class="card blue-b">
+      <h3>Что извлекается из материалов</h3>
+      <ul class="tight">
+        <li>ключ задач, репозиторий, ветки</li>
+        <li>роли MCP → серверы, обязательность</li>
+        <li>джобы (build/deploy), стенды, DoD-профиль</li>
+        <li>известные проблемы — кандидаты в <code>knowledge/</code></li>
+        <li>платформенные/хостовые особенности — в <code>knowledge/platform.md</code></li>
+        <li>порядок релисного процесса — кандидат в <code>workflows.md</code></li>
+      </ul>
+    </div>
+    <div class="card green-b">
+      <h3>Готовить не нужно</h3>
+      <ul class="tight">
+        <li>локальные пробы готовности setup делает сам: <code>python3 --version</code>, рантаймы stdio по составу серверов конвенции</li>
+        <li>фактические имена серверов берутся из <code>settings.json → mcpServers</code></li>
+        <li>структура репо (приложения, Jenkinsfile, <code>openspec/</code>) читается из cwd</li>
+      </ul>
+      <div class="note" style="margin-bottom:0">Правило фактов: <b>факт — только из материала, settings.json или ответа человека; не выдумывается.</b> Чего в материалах нет — уйдёт в вопросы (шаг 3) или в заготовку с пометкой.</div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="s2">
+  <div class="slide-head">
+    <div class="num">2</div>
+    <div><h2>Вызвать setup в корне проекта</h2><div class="role-tag">запуск · фразой, из cwd целевого проекта</div></div>
+  </div>
+  <p class="lead">cwd вызова — целевой проект. Фразы-триггеры (любая):</p>
+  <pre>«настрой ship-kit» · «подключи ship-kit»
+«сгенерируй конфигурацию ship-kit» · «обнови конфигурацию»</pre>
+  <div class="grid g2">
+    <div class="card green">
+      <h3>Что произойдёт (шаг «сбор»)</h3>
+      <ul class="tight">
+        <li>чтение материалов + <code>settings.json</code> + структуры репо — <span class="pill p-kit" style="background:var(--core)">allow</span></li>
+        <li>локальные пробы готовности (python3, рантаймы) — не вопросы: сбойный python3 уйдёт вопросом, отсутствующий рантайм — строкой в отчёт «поставь до запуска серверов»</li>
+        <li>определение профиля поставки по скиллам сессии: полный (<code>ship-kit</code> + <code>ship-kit-setup</code>) или конвенция (только <code>ship-kit-setup</code>)</li>
+      </ul>
+    </div>
+    <div class="card amber">
+      <h3>Правила действий setup</h3>
+      <table>
+        <tr><th>действие</th><th>правило</th></tr>
+        <tr><td>чтение (материалы, settings.json, репо, скиллы)</td><td><b>allow</b></td></tr>
+        <tr><td>запись <code>ship-kit/</code>, движка, секций hooks/mcpServers, .gitignore</td><td><b>ask · всегда</b> (карточка)</td></tr>
+        <tr><td>коммит, пуш, правки кода/CI, удаление плоских файлов</td><td><b>deny</b></td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="note">Повторный вызов поверх закоммиченного каталога — это <b>обновление</b>: командные факты не переспрашиваются, существующий <code>ship-kit/</code> показывается diff'ом (что добавится / изменится / не тронется), расхождение версий — строкой «версия: A → B».</div>
+</section>
+
+<section class="slide" id="s3">
+  <div class="slide-head">
+    <div class="num">3</div>
+    <div><h2>Ответить на один блок вопросов</h2><div class="role-tag">решения владельца · закрытые опции · один раз</div></div>
+  </div>
+  <p class="lead">Недостающее спрашивается <b>одним блоком</b>, закрытыми опциями. Правило условия: вопрос задаётся только при отсутствии значения в существующем каталоге. Честный ответ «не знаю» — допустим: секция останется заготовкой с пометкой, не выдумкой.</p>
+  <table>
+    <tr><th>о чём спросит</th><th>что от владельца</th></tr>
+    <tr><td><b>Обязательные роли</b></td><td>назвать со скоупами слотов (<code>task · pr · ci · ci(build) · ci(deploy) · ci(verify) · diagnose</code>); слоты неясны — глобальная запись (безопасный дефолт)</td></tr>
+    <tr><td><b>Джобы, стенды, приложения</b></td><td>build/deploy-джобы, стенды DEV → ST → …, приложения монорепы</td></tr>
+    <tr><td><b>DoD-профиль</b></td><td>деплой + верификация на стенде: <code>dod: deploy+verify</code>, режим verify, критерии</td></tr>
+    <tr><td><b>Строгий режим гейтов</b></td><td>точечно (флаг <code>strict</code> у класса) или глобально (<code>Gates: strict</code>). Предупреждения: в headless спросить некому; нужен активный контур и разовый аппрув hook-блока. Отказ/«не знаю» — выключен (дефолт)</td></tr>
+    <tr><td><b>Версии и установка MCP</b></td><td>по пункту на сервер: stdio — пин версии (впишется в <code>command/args</code>); remote HTTP — источник версии; к каждому серверу — ссылка на инструкцию установки/обновления → <code>knowledge/</code></td></tr>
+    <tr><td><b>Окна/фильтры логов</b></td><td>per-слот (diagnose · ci(deploy) · ci(verify) · task(деплой-фикс)) — только если роль logs задействована</td></tr>
+    <tr><td><b>Шаблоны ссылок, доп. поля карточек</b></td><td>опционально: URL-шаблоны квитанций (job · pr · comment), доп. поля 🔒-карточек; не дал — квитанции со ссылкой «—», добавить можно позже в <code>project.md</code></td></tr>
+    <tr><td><b>Токены серверов конвенции</b></td><td>на месте ли (env/user-scope) и где берутся — указатель «где брать» уйдёт в knowledge; <b>сам токен никуда не пишется</b>; «не знаю» — предупреждение и эскалация</td></tr>
+    <tr><td><b>Серверы ролей у участника · условные</b></td><td>роль задействована, а сервера нет в settings.json — те же имена / свои алиасы / поставить по knowledge; другой хост-агент или вторая ОС — только при признаках нестандартности. Детали — парная страница пользователя</td></tr>
+  </table>
+  <div class="note">Границы поддержки говорятся честно: контур гейтов проверен только на <b>Linux/macOS</b>; Windows и прочие ОС — «не проверялось», помечается в карточке и отчёте, ограничения уходят в <code>knowledge/platform.md</code>.</div>
+</section>
+
+<section class="slide" id="s4">
+  <div class="slide-head">
+    <div class="num">4</div>
+    <div><h2>Проверить карточку-превью и сказать «да»</h2><div class="role-tag">гейт записи · четыре правила</div></div>
+  </div>
+  <p class="lead">Карточка — превью всего, что будет записано. <b>Явное «да» → запись; отказ = стоп.</b> Дословное «подтверждаю …» в задании = pre-approved (только текст, введённый человеком).</p>
+  <div class="grid g2">
+    <div class="card blue">
+      <h3>Что проверить в карточке</h3>
+      <ul class="tight">
+        <li>дерево каталога <code>ship-kit/</code></li>
+        <li>каждое значение с источником: материал · settings.json · ответ человека · каталог</li>
+        <li>контур гейтов: <code>ship-kit/ship-kit-gates.json</code> (классы push · job · pr · comment, целевые ветки), движок в <code>.qwen/hooks/</code>, секция hooks в <code>settings.json</code> (merge)</li>
+        <li>строки <code>.gitignore</code>: <code>.qwen/hooks/</code> и <code>.qwen/tmp/</code></li>
+        <li>существующий каталог — <b>diff</b>: добавится / изменится / не тронется; сверка имён серверов с <code>gates.json</code> (молчаливый обход контура недопустим)</li>
+      </ul>
+    </div>
+    <div class="card green">
+      <h3>Что setup запишет после «да»</h3>
+      <ul class="tight">
+        <li>файлы каталога по структуре reference.md: <code>README.md</code> · <code>project.md</code> · <code>apps/</code> · <code>workflows.md</code> · <code>ship-kit-gates.json</code></li>
+        <li>заготовки <code>knowledge/&lt;роль&gt;.md</code> по каждому задействованному MCP + общий <code>knowledge/platform.md</code>; секция «Установка и обновление» — всегда</li>
+        <li>движок <code>hooks/ship-kit-gate.py</code> → <code>.qwen/hooks/</code> с сохранением exec-бита (<code>cp -p</code>, проверка <code>test -x</code> — результат в отчёт)</li>
+        <li>регистрация PreToolUse-хука в <code>.qwen/settings.json</code> <b>merge-ем</b> (не перезапись) + read-back: перечитать файл, сверить прежние ключи, дословные строки — в отчёт</li>
+        <li>пины stdio-серверов в <code>command/args</code> проектных настроек (merge); <b>секреты не переносятся</b></li>
+      </ul>
+    </div>
+  </div>
+  <div class="card red-b" style="margin-top:14px">
+    <h3><span class="pill p-lock">стоп-сигналы</span></h3>
+    <ul class="tight">
+      <li>read-back нашёл расхождение — честная ошибка и стоп, success не заявляется</li>
+      <li>отказ на карточке — стоп без перебора вариантов</li>
+    </ul>
+  </div>
+</section>
+
+<section class="slide" id="s5">
+  <div class="slide-head">
+    <div class="num">5</div>
+    <div><h2>Забрать каталог в git</h2><div class="role-tag">главная обязанность владельца · руками</div></div>
+  </div>
+  <p class="lead">Setup <b>не коммитит и не пушит</b> (правило deny), код и CI проекта не правит, плоские файлы не удаляет. Перенос конвенции в git — всегда решение и руки человека.</p>
+  <pre><span class="c"># что попадает в git проекта (коммитит владелец):</span>
+ship-kit/            <span class="c"># конвенция: README · project.md · apps/ · workflows.md</span>
+ship-kit/ship-kit-gates.json   <span class="c"># классы контура гейтов (общий файл)</span>
+ship-kit/knowledge/  <span class="c"># база знаний по ролям + platform.md (общая)</span>
+.gitignore           <span class="c"># + строки .qwen/hooks/ и .qwen/tmp/</span>
+
+<span class="c"># что в git НЕ попадает (локально у каждого участника):</span>
+.qwen/hooks/ship-kit-gate.py   <span class="g"># движок — исполняемый код вне git</span>
+.qwen/tmp/          <span class="g"># токены, аудит контура, планы прогонов</span></pre>
+  <div class="grid g2">
+    <div class="card blue-b">
+      <h3>Прочитать отчёт setup</h3>
+      <ul class="tight">
+        <li>дерево каталога; таблица «значение → источник»</li>
+        <li>что не извлеклось — заготовки с пометками</li>
+        <li>верификация: exec-бит движка, read-back <code>settings.json</code> дословно</li>
+        <li>фиксированные строки: <code>OK:</code> <span class="pill" style="background:var(--core)">true|false</span> · <code>WROTE:</code> · <code>SKIPPED:</code> · <code>GATE:</code> · <code>SUMMARY:</code></li>
+      </ul>
+    </div>
+    <div class="card amber-b">
+      <h3>Секреты — за скобками</h3>
+      <ul class="tight">
+        <li>токены остаются в env или user-scope — в project settings не переносятся</li>
+        <li>в knowledge уходит только указатель «где брать»</li>
+        <li><code>.qwen/tmp/</code> в .gitignore — <code>git add .</code> не унесёт токены, аудит и планы в коммит</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="s6">
+  <div class="slide-head">
+    <div class="num">6</div>
+    <div><h2>Активировать контур и проверить прогоном</h2><div class="role-tag">локально у владельца · разово</div></div>
+  </div>
+  <ol class="tight">
+    <li><b>Подтвердить hook-блок при следующем старте сессии</b> — хост спросит разовый аппрув проектных хуков; без него контур гейтов не активен.</li>
+    <li><b>Перезапустить сессию.</b></li>
+    <li><b>Попробовать прогон:</b> <code>шип &lt;КЛЮЧ&gt;</code> — задача ищется в трекере; план есть — резюм. Необратимые действия (пуш, PR, джобы, комментарии) пойдут через 🔒-карточки: превью → «да» → действие.</li>
+    <li><b>Если были локальные правки общих файлов</b> (gates.json, knowledge) — отчёт пометит «передать владельцу на коммит»: владельцу — закоммитить их самому.</li>
+  </ol>
+  <div class="note">Каталог, созданный руками без этого скилла, валиден — setup не единственный путь. Коллегам контур не навязывается: каждый ставит его <b>своим вызовом setup</b> в своей рабочей копии (см. страницу пользователя).</div>
+</section>
+
+<section class="slide" id="s7">
+  <div class="slide-head">
+    <div class="num">7</div>
+    <div><h2>Сопровождать каталог</h2><div class="role-tag">после установки · по мере жизни проекта</div></div>
+  </div>
+  <div class="grid g2">
+    <div class="card green">
+      <h3>Правки общих файлов — через владельца</h3>
+      <ul class="tight">
+        <li>участники делают правки локально, отчёт setup помечает их «передать владельцу на коммит» — владелец коммитит</li>
+        <li>миграция серверов: расширение списков <code>gates.json</code> — «вписать и старый, и новый», защита без разрыва</li>
+        <li>свежие ссылки «Установка и обновление» в <code>knowledge/&lt;роль&gt;.md</code></li>
+        <li><code>README.md</code> каталога — карта «что где лежит, кто правит»</li>
+      </ul>
+    </div>
+    <div class="card blue">
+      <h3>Обновления</h3>
+      <ul class="tight">
+        <li>конвенции — повторный вызов: «обнови конфигурацию» → diff поверх существующего, версии строкой «A → B»</li>
+        <li>копии комплекта скиллов при устаревании — upgrade.md: «обнови копию: повторная копия поверх»</li>
+        <li><code>knowledge/</code> пополняется задачами <code>issues.md</code> прогонов и руками: версии и даты проверок, секции «Особенности версии X.Y» со ссылкой на changelog</li>
+        <li>эскалации участников (например «не знаю» по токенам) приходят владельцу</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="s8">
+  <div class="slide-head">
+    <div class="num">!</div>
+    <div><h2>Границы — что setup не делает</h2><div class="role-tag">защищено правилами · без исключений</div></div>
+  </div>
+  <table>
+    <tr><th>граница</th><th>значение для владельца</th></tr>
+    <tr><td>коммит / пуш / правки кода и CI / удаление плоских файлов</td><td><b>deny</b> — всё это делает сам человек, setup только предлагает</td></tr>
+    <tr><td>секреты</td><td>не переносятся в project settings; токены в env/user-scope</td></tr>
+    <tr><td>платформы</td><td>контур проверен на Linux/macOS; Windows и прочие — «не проверялось», без заявлений поддержки</td></tr>
+    <tr><td>строгий режим без контура</td><td>фазы останавливаются ошибкой «хук не настроен» — сначала движок + аппрув hook-блока</td></tr>
+    <tr><td>персональные особенности участника</td><td>в каталог не пишутся — текстом запроса или личным файлом вне <code>ship-kit/</code></td></tr>
+  </table>
+</section>
+
+<section class="slide" id="s9">
+  <div class="slide-head">
+    <div class="num">✓</div>
+    <div><h2>Чек-лист владельца</h2><div class="role-tag">отметь по ходу · сохраняется в браузере</div></div>
+  </div>
+  <ul class="check">
+    <li><input type="checkbox" id="c1"><label for="c1">материалы под рукой: файл проектов / OpenSpec-схемы / вставки текста</label></li>
+    <li><input type="checkbox" id="c2"><label for="c2">«настрой ship-kit» вызван в корне целевого проекта</label></li>
+    <li><input type="checkbox" id="c3"><label for="c3">блок вопросов отвечен; где не знаю — честное «не знаю» (заготовка с пометкой)</label></li>
+    <li><input type="checkbox" id="c4"><label for="c4">карточка-превью проверена: источники значений, diff, контур, .gitignore</label></li>
+    <li><input type="checkbox" id="c5"><label for="c5">явное «да» → запись прошла; в отчёте OK: true, read-back дословно</label></li>
+    <li><input type="checkbox" id="c6"><label for="c6">ship-kit/ и строки .gitignore закоммичены и запушены — руками владельца</label></li>
+    <li><input type="checkbox" id="c7"><label for="c7">hook-блок аппрувнут при старте сессии, сессия перезапущена</label></li>
+    <li><input type="checkbox" id="c8"><label for="c8">пробный прогон «шип &lt;КЛЮЧ&gt;» прошёл (гейты спрашивают карточкой)</label></li>
+    <li><input type="checkbox" id="c9"><label for="c9">коллегам объявлено: контур ставится своим вызовом setup в своей копии</label></li>
+    <li><input type="checkbox" id="c10"><label for="c10">локальные правки участников (gates.json, knowledge) приняты на коммит</label></li>
+  </ul>
+</section>
+
+<footer>
+  Источники: <code>skills/ship-kit-setup/SKILL.md</code> (протокол, правила действий, отчёт) · <code>skills/ship-kit-setup/reference.md</code> (структура каталога, gates.json, knowledge, регистрации хука) · <code>skills/ship-kit/SKILL.md</code> (диспетчер конвейера). Снимок на 27.12.2026. Парная страница: <code>ship-kit-setup-user.html</code> — что требуется от пользователя проекта.
+</footer>
+
+</div>
+
+<script>
+(function(){
+  var slides = [].slice.call(document.querySelectorAll('section.slide'));
+  var chips = [].slice.call(document.querySelectorAll('nav.chips a.chip'));
+  document.getElementById('total').textContent = slides.length;
+  var idx = 0, lockUntil = 0;
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function current(){
+    var doc = document.documentElement;
+    if (window.innerHeight + window.scrollY >= doc.scrollHeight - 4) return slides.length - 1;
+    var best = 0;
+    slides.forEach(function(s,i){ if (s.getBoundingClientRect().top < 120) best = i; });
+    return best;
+  }
+  function go(i){
+    i = Math.max(0, Math.min(slides.length-1, i));
+    paint(i);
+    lockUntil = Date.now() + 700;
+    slides[i].scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block:'start'});
+  }
+  function paint(i){
+    idx = i;
+    document.getElementById('cur').textContent = i;
+    chips.forEach(function(c,j){
+      c.classList.toggle('on', j===i);
+      if (j===i) c.setAttribute('aria-current','true'); else c.removeAttribute('aria-current');
+    });
+  }
+  window.addEventListener('scroll', function(){
+    if (Date.now() < lockUntil) return;
+    paint(current());
+  }, {passive:true});
+  document.addEventListener('keydown', function(e){
+    if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (e.key==='ArrowRight' || e.key==='ArrowDown' || e.key==='PageDown'){ e.preventDefault(); go(idx+1); }
+    else if (e.key==='ArrowLeft' || e.key==='ArrowUp' || e.key==='PageUp'){ e.preventDefault(); go(idx-1); }
+    else if (e.key==='Home'){ e.preventDefault(); go(0); }
+    else if (e.key==='End'){ e.preventDefault(); go(slides.length-1); }
+  });
+  chips.forEach(function(c,j){ c.addEventListener('click', function(){ paint(j); }); });
+  paint(current());
+  var boxes = [].slice.call(document.querySelectorAll('.check input'));
+  try {
+    var saved = localStorage.getItem('shipkit-owner-checklist');
+    if (saved){ JSON.parse(saved).forEach(function(v,i){ if (boxes[i]) boxes[i].checked = v; }); }
+  } catch(err){}
+  boxes.forEach(function(b){
+    b.addEventListener('change', function(){
+      try { localStorage.setItem('shipkit-owner-checklist', JSON.stringify(boxes.map(function(x){return x.checked;}))); } catch(err){}
+    });
+  });
+})();
+</script>
+</body>
+</html>
