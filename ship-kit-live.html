@@ -299,28 +299,21 @@ function render(){
   if(!T.dirty)return;T.dirty=false;
   var html="";
   for(var y=0;y<T.rows.length;y++){
-    var row=T.rows[y],line="";
-    var curFg=null,curBo=false,open=false,txt="";
-    var flush=function(){if(open)line+="</span>";open=false;txt="";};
-    var openSpan=function(fg,bo){
-      var cls=(fg?fg+" ":"")+(bo?"bo ":"");
-      line+="<span"+(cls?" class='"+cls.trim()+"'":"")+">";open=true;curFg=fg;curBo=bo;
-    };
+    var row=T.rows[y],line="",buf="",openCls=null,open=false;
     for(var x=0;x<row.length;x++){
-      var cell=row[x];
-      if(!cell){txt+=" ";continue;}
-      if(cell.fg!==curFg||cell.bo!==curBo){flush();openSpan(cell.fg,cell.bo);}
-      txt+=esc(cell.c);
-      if(txt.length>400){line+=txt;txt="";}
+      var cell=row[x]||{c:" ",fg:null,bo:false};
+      var cls=(cell.fg?cell.fg:"")+(cell.bo?(cell.fg?" bo":"bo"):"");
+      if(!open||cls!==openCls){ // смена стиля: дописать накопленный текст и открыть новый span
+        line+=esc(buf);buf="";
+        if(open)line+="</span>";
+        openCls=cls;
+        if(cls){line+="<span class='"+cls+"'>";open=true;}else open=false;
+      }
+      buf+=cell.c;
     }
-    flush();
-    if(y===T.cy&&T.cx>=row.length&&T.cx<row.length+1){
-      line+="<span class='cur'>&nbsp;</span>";
-    }else if(y===T.cy&&row[T.cx]===undefined&&T.cx<row.length+1&&row.length===0){
-      line+="<span class='cur'>&nbsp;</span>";
-    }else if(y===T.cy&&row[T.cx]){
-      /* курсор внутри строки: подсветим ячейку постфактум — упрощённо */
-    }
+    line+=esc(buf); // текст попадает в HTML всегда — старый билдер выбрасывал прогоны короче 400 символов
+    if(open)line+="</span>";
+    if(y===T.cy&&T.cx>=row.length)line+="<span class='cur'>&nbsp;</span>";
     html+="<div class='tr-line'>"+(line||" ")+"</div>";
   }
   var sc=$("#screen");
