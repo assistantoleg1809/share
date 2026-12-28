@@ -64,8 +64,15 @@ const ROOT = path.resolve(ARG["runs-dir"] || path.join(WORKSPACE, ".qwen/tmp/shi
 const PAGES = path.resolve(ARG.pages || WORKSPACE);
 const TOKEN = ARG.token || null;
 const DRY_OPEN = !!ARG["dry-open"];
-const VERSION = "0.1.0";
-const EDITORS = { zed: "zed", cursor: "cursor", vscode: "code", code: "code", idea: "idea", trae: "trae" };
+const VERSION = "0.1.1";
+const EDITORS = {
+  zed: { cli: "zed", apps: ["Zed"] },
+  cursor: { cli: "cursor", apps: ["Cursor"] },
+  vscode: { cli: "code", apps: ["Visual Studio Code"] },
+  code: { cli: "code", apps: ["Visual Studio Code"] },
+  idea: { cli: "idea", apps: ["IntelliJ IDEA", "IntelliJ IDEA Ultimate", "IntelliJ IDEA CE", "IntelliJ IDEA Community Edition"] },
+  trae: { cli: "trae", apps: ["Trae"] }
+};
 const ALLOW_ORIGIN = ARG["allow-origin"] || "*";
 
 function log() { console.log.apply(console, ["[bridge]"].concat([].slice.call(arguments))); }
@@ -476,7 +483,29 @@ function serveStatic(res, file) {
     res.end(data);
   });
 }
-function spawnOpen(res, cmd, args) {
+function cliOnPath(bin) {
+  try { return spawnSync("sh", ["-c", 'command -v "$1"', "sh", bin], { timeout: 3000 }).status === 0; } catch (e) { return false; }
+}
+function appPath(name) {
+  for (const base of ["/Applications", path.join(os.homedir(), "Applications")]) {
+    const p = path.join(base, name + ".app");
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+function spawnOpen(res, cmd, args, apps) {
+  // ответ только после проверки: CLI нет в PATH → на macOS фолбэк open -a <Приложение>;
+  // нет ни CLI, ни приложения — честная 503 (spawn-ошибка асинхронна, после json её уже не поймать)
+  if (!cliOnPath(cmd)) {
+    const app = process.platform === "darwin" && apps ? apps.map(appPath).find(Boolean) : null;
+    if (app) {
+      log("open: CLI " + cmd + " не найден → open -a " + path.basename(app, ".app"));
+      cmd = "open"; args = ["-a", path.basename(app, ".app")].concat(args);
+    } else {
+      json(res, 503, { ok: false, error: cmd + " не найден в PATH" + (apps && apps.length ? ", приложение тоже не установлено (" + apps.join(", ") + ")" : "") });
+      return;
+    }
+  }
   if (DRY_OPEN) { json(res, 200, { ok: true, dry: true, cmd: [cmd].concat(args).join(" ") }); return; }
   try {
     const c = spawn(cmd, args, { detached: true, stdio: "ignore", cwd: WORKSPACE });
@@ -543,9 +572,9 @@ const server = http.createServer((req, res) => {
       if (resolved !== WORKSPACE && !resolved.startsWith(WORKSPACE + path.sep)) { json(res, 403, { error: "path outside workspace" }); return; }
       if (p === "/open/ide") {
         const editor = (o && o.editor) || "zed";
-        const cmd = EDITORS[editor];
-        if (!cmd) { json(res, 400, { error: "editor not in allowlist", allow: Object.keys(EDITORS) }); return; }
-        spawnOpen(res, cmd, [resolved]);
+        const ed = EDITORS[editor];
+        if (!ed) { json(res, 400, { error: "editor not in allowlist", allow: Object.keys(EDITORS) }); return; }
+        spawnOpen(res, ed.cli, [resolved], ed.apps);
       } else {
         if (process.platform === "darwin") spawnOpen(res, "open", ["-a", "Terminal", resolved]);
         else spawnOpen(res, "wezterm", ["start", "--cwd", resolved]);
