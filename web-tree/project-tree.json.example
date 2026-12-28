@@ -13,5 +13,6 @@
     "zed":  { "cli": "zed", "apps": ["Zed"] }
   },
   "defaultEditor": "code",
-  "shell": "zsh"
+  "shell": "zsh",
+  "qwen": "qwen"
 }

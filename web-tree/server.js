@@ -12,8 +12,8 @@
  *   POST /api/worktree/create {project, branch, base?, path?}
  *   POST /api/worktree/remove {project, path}   (только не-основные чекауты)
  *   POST /api/open/ide        {path, editor, dryRun?} — allowlist, фолбэк open -a
- *   WS   /term?cwd=…&cols=N&rows=M — терминал: текстовые кадры + JSON-опы
- *        ({"op":"resize","cols":N,"rows":M}, {"op":"restart"}, {"op":"kill"})
+ *   WS   /term?cwd=…&kind=shell|qwen&cols=N&rows=M — терминал/Qwen-сессия:
+ *        текстовые кадры + JSON-опы ({"op":"resize",…}, {"op":"restart"}, {"op":"kill"})
  */
 
 const http = require('http');
@@ -25,6 +25,7 @@ const { loadConfig, ConfigError } = require('./lib/config');
 const gitApi = require('./lib/git');
 const { openIde } = require('./lib/ide');
 const { TerminalManager } = require('./lib/terminal');
+const { scanShipKit } = require('./lib/shipkit');
 const wsLib = require('./lib/ws');
 const { clampInt, isDirectory, pathExists, expandHome } = require('./lib/util');
 
@@ -60,7 +61,7 @@ try {
 if (ARG.port) CFG.port = clampInt(ARG.port, CFG.port, 0, 65535);
 if (ARG.host && typeof ARG.host === 'string') CFG.host = ARG.host;
 
-const TERM = new TerminalManager({ shell: CFG.shell });
+const TERM = new TerminalManager({ shell: CFG.shell, qwen: CFG.qwen });
 
 /* ── дерево ──────────────────────────────────────────────────────── */
 
@@ -103,6 +104,7 @@ async function buildTree() {
         ahead: null,
         behind: null,
         terminalAlive: false,
+        shipkit: null,
         error: null,
       };
       if (w.bare) { item.pathExists = pathExists(w.path); return item; }
@@ -121,6 +123,8 @@ async function buildTree() {
         item.error = st.error;
       }
       item.terminalAlive = await TERM.isAlive(w.path);
+      // ship-kit: нет каталога → null (в UI тихо)
+      item.shipkit = scanShipKit(w.path);
       return item;
     }));
     entry.worktreeCount = entry.worktrees.length;
@@ -251,6 +255,7 @@ async function handleApi(req, res, url) {
         editors: CFG.editors,
         defaultEditor: CFG.defaultEditor,
         shell: CFG.shell,
+        qwen: { command: TERM.qwenCommand, available: TERM.isQwenAvailable() },
         terminalMode: TERM.mode,
         tmuxAvailable: !!TERM.tmuxPath,
         expectAvailable: !!TERM.expectPath,
@@ -306,10 +311,12 @@ server.on('upgrade', (req, socket) => {
   }
   const ws = wsLib.acceptUpgrade(req, socket);
   if (!ws) return;
-  // канонический путь = ключу сессии: дерево отдаёт реальные пути из git worktree list
+  // канонический путь = ключу сессии: дерево отдаёт реальные пути из git worktree list;
+  // kind — тип сессии: shell (терминал) или qwen (сессия Qwen Code)
   const cols = clampInt(url.searchParams.get('cols'), 80, 10, 500);
   const rows = clampInt(url.searchParams.get('rows'), 24, 4, 300);
-  TERM.attach(ws, realPath(cwd), { cols, rows }).catch((e) => {
+  const kind = url.searchParams.get('kind') === 'qwen' ? 'qwen' : 'shell';
+  TERM.attach(ws, realPath(cwd), { cols, rows }, kind).catch((e) => {
     try { ws.sendOp({ op: 'error', message: 'не удалось запустить терминал: ' + e.message }); } catch { /* ignore */ }
   });
 });
@@ -328,6 +335,7 @@ server.listen(CFG.port, CFG.host, () => {
   log(`конфиг: ${CFG.configPath || '(нет — дефолты)'} · источник: ${CFG.source}`);
   for (const w of CFG.warnings) log('предупреждение:', w);
   log(`терминал: режим «${TERM.mode}» (tmux: ${TERM.tmuxPath ? 'есть' : 'нет'}, expect: ${TERM.expectPath ? 'есть' : 'нет'}, shell: ${CFG.shell})`);
+  log(`qwen-сессии: «${TERM.qwenCommand}» ${TERM.isQwenAvailable() ? '— cli найден' : '— cli НЕ найден в PATH (кнопка даст подсказку)'}`);
   log(`редакторы: ${Object.keys(CFG.editors).join(', ') || '(нет)'}${CFG.defaultEditor ? ` · по умолчанию: ${CFG.defaultEditor}` : ''}`);
   log(`проектов: ${CFG.projects.length}`);
 });

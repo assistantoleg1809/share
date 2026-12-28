@@ -12,8 +12,12 @@
  *     каждый полученный кадр строго валиден как UTF-8 (fatal-декодер), эхо и вывод
  *     «echo ПРИВЕТ» долетают, чанковка ≥8 КБ не рвёт кириллицу, снапшот второму клиенту,
  *     terminalAlive в дереве, restart/kill, смерть через exit, дропы ввода в мёртвую сессию;
+ *     6b — Qwen-сессия (kind=qwen по тому же WS; старт — echo-пробой с подменой команды
+ *     на bash, живой qwen не запускаем; переключение типа сессии той же cwd);
+ *     6c — отсутствие cli qwen: честная подсказка, не молчание;
  *  7. юнит-тесты TermModel (ANSI-рендер: короткие прогоны, перенос незавершённых CSI,
- *     \r-перерисовка, ED/CUP, alt-screen, подрезка головы скроллбека) и splitUtf8Safe.
+ *     \r-перерисовка, ED/CUP, alt-screen, подрезка головы скроллбека) и splitUtf8Safe;
+ *     scanShipKit — фикстура plan.md (выполнен/открыт/ждёт человека + FAILURE + гейт).
  *
  * Тестовые git-репо создаются в системной tmp-папке и убираются за собой.
  * Запуск: node selfcheck.js [--verbose]
@@ -29,6 +33,7 @@ const ROOT = __dirname;
 const { loadConfig, ConfigError } = require('./lib/config');
 const { splitUtf8Safe, encodeFrame, WSFrameParser } = require('./lib/ws');
 const { TermModel } = require('./public/term-model');
+const { scanShipKit } = require('./lib/shipkit');
 const { findInPath } = require('./lib/util');
 
 const VERBOSE = process.argv.includes('--verbose');
@@ -116,6 +121,7 @@ async function makeRepoA(dir) {
 async function makeRepoB(dir) {
   await git(dir, ['init', '-b', 'main']);
   fs.writeFileSync(path.join(dir, 'b.txt'), 'b\n');
+  fs.writeFileSync(path.join(dir, '.gitignore'), '.qwen/\n'); // служебное дерево — вне статуса
   await git(dir, ['add', '.']);
   await git(dir, ['commit', '-m', 'b1']);
   fs.writeFileSync(path.join(dir, 'b.txt'), 'b2\n');
@@ -123,6 +129,34 @@ async function makeRepoB(dir) {
   const wt = path.join(path.dirname(dir), path.basename(dir) + '-feature-x');
   await git(dir, ['worktree', 'add', wt, '-b', 'feature-x']);
   return wt;
+}
+
+/** Фикстура ship-kit: слоты всех статусов + журнал с FAILURE + токен гейта в полёте. */
+function writeShipKitFixture(wtPath) {
+  const dir = path.join(wtPath, '.qwen', 'tmp', 'ship-kit');
+  fs.mkdirSync(path.join(dir, 'PRJ-42'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'gates'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'PRJ-42', 'plan.md'), [
+    '# план PRJ-42',
+    '',
+    '## Реестр слотов',
+    '',
+    '| слот | статус | чего ждёт | п. |',
+    '| --- | --- | --- | --- |',
+    '| spec | выполнен | — | 1 |',
+    '| impl | открыт | — | 2 |',
+    '| review | ждёт человека | апрув ревьюера | 3 |',
+    '',
+    '## Журнал',
+    '',
+    '2026-12-28 10:00 · старт прогона',
+    '2026-12-28 10:30 · квитанция: spec закрыт',
+    '2026-12-28 11:00 · ждёт: review',
+    '2026-12-28 11:30 · FAILURE: гейт deploy упал',
+    '2026-12-28 12:00 · фикс и повтор',
+    '',
+  ].join('\n'));
+  fs.writeFileSync(path.join(dir, 'gates', 'token-1.json'), JSON.stringify({ run: 'PRJ-42', slot: 'deploy', cls: 'gate' }));
 }
 
 /* ── HTTP-помощники ─────────────────────────────────────────────── */
@@ -387,12 +421,35 @@ function unitConfig(tmp) {
   check('нет конфига — предупреждение', cfg3.warnings.some((w) => /не найден/.test(w)));
 }
 
+function unitShipKit(tmp) {
+  section('7. юнит-тест scanShipKit (парсер план-файлов ship-kit)');
+  const wt = path.join(tmp, 'sk-wt');
+  fs.mkdirSync(wt, { recursive: true });
+  writeShipKitFixture(wt);
+  const sk = scanShipKit(wt);
+  check('сводка не null', !!sk);
+  const r = sk.runs[0];
+  check('прогон распознан', !!r && r.key === 'PRJ-42' && r.slotsTotal === 3, JSON.stringify(sk.runs.map((x) => x.key)));
+  check('выполнен/открыт/ждёт человека считаются', r && r.slotsDone === 1 && r.slotsOpen === 1 && r.waiting.length === 1 && r.waiting[0].slot === 'review' && r.waiting[0].wait === 'апрув ревьюера');
+  check('FAILURE считается', r && r.failures === 1 && sk.hasFailure === true);
+  check('lastTs — последняя строка журнала', r && r.lastTs === '2026-12-28 12:00');
+  check('журнал — последние 5 строк, FAILURE на месте', r && r.journal.length === 5 && /FAILURE/.test(r.journal[3].text));
+  check('токены гейтов в полёте', r && r.gates.length === 1 && r.gates[0].slot === 'deploy' && sk.gatesInFlight === 1);
+  check('totalWaiting', sk && sk.totalWaiting === 1);
+  const none = scanShipKit(path.join(tmp, 'нет-shipkit'));
+  check('ворктри без ship-kit → null (UI тихо)', none === null);
+}
+
 async function terminalChecks(srv, cwdA, cwdBwt, label) {
   section(`6. терминал (${label})`);
 
   const c1 = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(cwdA)}&cols=100&rows=30`);
   const hello = await waitUntil(() => c1.ops.find((o) => o.op === 'hello'), 4000);
   check('hello-оп при подключении', !!hello, hello && `mode=${hello.mode} cols=${hello.cols} rows=${hello.rows}`);
+
+  // диагностика старта: без ввода релей обязан что-то выдать (приглашение shell)
+  const firstOut = await waitUntil(() => c1.frames.some((f) => f.text.trim().length > 0), 4000);
+  check('первый вывод релея без ввода', !!firstOut);
 
   c1.send('echo ПРИВЕТ\r');
   const gotEcho = await waitUntil(() => c1.text.includes('ПРИВЕТ'), 10000);
@@ -468,6 +525,7 @@ async function main() {
     unitConfig(tmp);
     unitSplitUtf8();
     unitModel();
+    unitShipKit(tmp);
 
     /* тестовые репо */
     const repoA = path.join(tmp, 'repoA');
@@ -476,6 +534,7 @@ async function main() {
     fs.mkdirSync(repoB);
     await makeRepoA(repoA);
     const bFeature = await makeRepoB(repoB);
+    writeShipKitFixture(bFeature); // ship-kit живёт в ворктри feature-x
 
     /* конфиг сервера */
     const port = await freePort();
@@ -495,6 +554,7 @@ async function main() {
       },
       defaultEditor: 'nodemock',
       shell: 'bash',
+      qwen: 'bash', // подмена команды qwen для echo-пробы (живой qwen не запускаем)
     }, null, 2));
 
     const srv = await ServerUnderTest.start(cfgPath);
@@ -506,6 +566,7 @@ async function main() {
     check('источник конфига — явный', /явный/.test(srv.state.config.source || ''));
     check('редакторы из конфига + встроенные слились', srv.state.editors.mockedit && srv.state.editors.code && srv.state.editors.subl, Object.keys(srv.state.editors).join(','));
     check('defaultEditor', srv.state.defaultEditor === 'nodemock');
+    check('state.qwen: команда из конфига, cli доступен', srv.state.qwen && srv.state.qwen.command === 'bash' && srv.state.qwen.available === true, JSON.stringify(srv.state.qwen));
     check('режим терминала определён', ['tmux', 'expect', 'pipe'].includes(srv.state.terminalMode), `режим: ${srv.state.terminalMode} (tmux: ${srv.state.tmuxAvailable ? 'есть' : 'нет'}, expect: ${srv.state.expectAvailable ? 'есть' : 'нет'})`);
 
     /* 3. дерево */
@@ -528,6 +589,9 @@ async function main() {
     check('beta: feature-x не основной', !!wfx && wfx.isMain === false);
     check('beta: feature-x чистый', wfx.dirty === false);
     check('beta: без upstream — ahead/behind = null', wfx.ahead == null && wfx.behind == null, `ahead=${wfx.ahead} behind=${wfx.behind}`);
+    check('beta: shipkit-сводка в /api/tree (ждёт 1, FAILURE)', !!wfx.shipkit && wfx.shipkit.totalWaiting === 1 && wfx.shipkit.hasFailure === true && wfx.shipkit.runs[0].key === 'PRJ-42', JSON.stringify(wfx.shipkit && { runs: wfx.shipkit.runs.length, totalWaiting: wfx.shipkit.totalWaiting, gates: wfx.shipkit.gatesInFlight }));
+    check('beta: shipkit — слоты и очередь', wfx.shipkit && wfx.shipkit.runs[0].waiting[0].slot === 'review' && wfx.shipkit.runs[0].gates.length === 1);
+    check('alpha: ворктри без ship-kit → null (бейджа нет)', wa.shipkit === null);
 
     /* 4. ворктри create/remove */
     section('4. ворктри: create/remove в tmp-репо');
@@ -586,14 +650,78 @@ async function main() {
 
     /* 6. терминал */
     await terminalChecks(srv, repoA, bFeature, `авто-режим = ${srv.state.terminalMode}`);
+
+    /* 6b. Qwen-сессия: kind=qwen по тому же WS; старт проверяем echo-пробой
+       (команда qwen подменена на bash — живой qwen не запускаем) */
+    section('6b. Qwen-сессия (kind=qwen, подмена команды на bash)');
+    {
+      const cq = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(repoA)}&kind=qwen&cols=100&rows=30`);
+      const helloQ = await waitUntil(() => cq.ops.find((o) => o.op === 'hello'), 4000);
+      check('hello-оп с kind=qwen', !!helloQ && helloQ.kind === 'qwen', helloQ && `kind=${helloQ.kind}`);
+      cq.send('echo QWEN_OK\r');
+      const echoQ = await waitUntil(() => cq.text.includes('QWEN_OK'), 10000);
+      check('qwen-сессия стартует и отвечает (echo-проба релея)', !!echoQ);
+      const tQ = await srv.api('/api/tree');
+      const wAq = tQ.body.tree[0].worktrees[0];
+      check('terminalAlive в /api/tree отражает qwen-сессию', wAq.terminalAlive === true);
+
+      // одна живая сессия на ворктри: открытие «терминала» в той же cwd
+      // перезапускает сессию с kind=shell
+      const cs = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(repoA)}&kind=shell`);
+      const helloS = await waitUntil(() => cs.ops.find((o) => o.op === 'hello'), 4000);
+      check('переключение типа: hello kind=shell', !!helloS && helloS.kind === 'shell', helloS && `kind=${helloS.kind}`);
+      const deadQ = await waitUntil(() => cq.ops.some((o) => o.op === 'status' && o.alive === false), 8000);
+      check('старому qwen-клиенту пришёл статус смерти (не молчание)', !!deadQ);
+      cs.send('echo SHELL_OK\r');
+      const echoS = await waitUntil(() => cs.text.includes('SHELL_OK'), 10000);
+      check('новая shell-сессия той же cwd работает', !!echoS);
+      cq.close();
+      cs.close();
+    }
+
     if (srv.state.terminalMode !== 'expect' && srv.state.expectAvailable) {
       // принудительный expect-режим вторым сервером — проверяем оба пути
       const port2 = await freePort();
       const cfgPath2 = path.join(tmp, 'project-tree-2.json');
-      fs.writeFileSync(cfgPath2, JSON.stringify({ host: '127.0.0.1', port: port2, projects: [{ name: 'alpha', path: repoA }, { name: 'beta', path: repoB }], shell: 'bash' }));
+      fs.writeFileSync(cfgPath2, JSON.stringify({
+        host: '127.0.0.1', port: port2,
+        projects: [{ name: 'alpha', path: repoA }, { name: 'beta', path: repoB }],
+        shell: 'bash',
+      }));
       const srv2 = await ServerUnderTest.start(cfgPath2, { WEBTREE_TERM_MODE: 'expect' });
       await terminalChecks(srv2, repoA, bFeature, 'принудительный expect');
       await srv2.stop();
+    }
+
+    /* 6c. честная деградация qwen: cli нет в PATH — подсказка, не молчание */
+    section('6c. Qwen-сессия без cli: честная деградация');
+    {
+      const port3 = await freePort();
+      const cfgPath3 = path.join(tmp, 'project-tree-3.json');
+      fs.writeFileSync(cfgPath3, JSON.stringify({
+        host: '127.0.0.1', port: port3,
+        projects: [{ name: 'alpha', path: repoA }],
+        shell: 'bash',
+        qwen: 'zz-no-such-qwen-cli',
+      }));
+      const srv3 = await ServerUnderTest.start(cfgPath3);
+      const st3 = await srv3.api('/api/state');
+      check('state.qwen.available=false при отсутствии cli', st3.body.qwen && st3.body.qwen.available === false, JSON.stringify(st3.body.qwen));
+      const cb = await WSClient.connect(srv3.port, `/term?cwd=${encodeURIComponent(repoA)}&kind=qwen`);
+      const msgB = await waitUntil(() => {
+        const e = cb.ops.find((o) => o.op === 'error');
+        if (e && /не найдено/.test(e.message || '')) return e.message;
+        const s = cb.ops.find((o) => o.op === 'status' && o.alive === false);
+        if (s && /не найдено/.test(s.reason || '')) return s.reason;
+        return null;
+      }, 5000);
+      check('отсутствие cli qwen — честная подсказка, не молчание', !!msgB, msgB || '');
+      const deadB = await waitUntil(() => cb.ops.some((o) => (o.op === 'status' && o.alive === false) || (o.op === 'hello' && o.alive === false)), 5000);
+      check('сессия помечена мёртвой', !!deadB);
+      const alive3 = await srv3.api('/api/state');
+      check('сервер жив после отказа qwen', alive3.status === 200);
+      cb.close();
+      await srv3.stop();
     }
     if (srv.state.tmuxAvailable) {
       console.log('  ℹ tmux найден: авто-режим уже проверен как tmux');
@@ -621,7 +749,7 @@ async function main() {
         const out = require('child_process').execFileSync(tmux, ['list-sessions']).toString();
         for (const line of out.split('\n')) {
           const m = /^([^\s:]+):/.exec(line);
-          if (m && m[1].startsWith('wt-')) execFileSync(tmux, ['kill-session', '-t', m[1]]);
+          if (m && /^(wt|wq)-/.test(m[1])) execFileSync(tmux, ['kill-session', '-t', m[1]]);
         }
       } catch (e) { /* нет сессий */ }
     }

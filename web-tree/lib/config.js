@@ -67,6 +67,7 @@ function loadConfig(opts = {}) {
     editorsRaw: {},
     defaultEditor: 'code',
     shell: defaultShell(),
+    qwen: 'qwen',
   };
 
   if (raw == null) {
@@ -103,6 +104,7 @@ function loadConfig(opts = {}) {
     editors,
     defaultEditor,
     shell: cfg.shell,
+    qwen: cfg.qwen,
     configPath: file,
     source,
     warnings,
@@ -136,6 +138,16 @@ function applyParsed(cfg, parsed, warnings) {
   }
   if (typeof parsed.defaultEditor === 'string' && parsed.defaultEditor.trim()) cfg.defaultEditor = parsed.defaultEditor.trim();
   if (typeof parsed.shell === 'string' && parsed.shell.trim()) cfg.shell = parsed.shell.trim();
+  if (parsed.qwen !== undefined) {
+    if (typeof parsed.qwen === 'string' && parsed.qwen.trim()) {
+      // команда без кавычек/метасимволов shell — каждое слово попадает в expect/tmux-скрипт
+      const q = parsed.qwen.trim();
+      if (q.length < 512 && q.split(/\s+/).every((w) => /^[A-Za-z0-9_./:=,%@+~-]+$/.test(w))) cfg.qwen = q;
+      else warnings.push(`qwen «${q.slice(0, 60)}» содержит недопустимые символы (нужно: простая команда с аргументами без кавычек/;) — используется «qwen»`);
+    } else if (parsed.qwen != null) {
+      warnings.push(`qwen ${JSON.stringify(parsed.qwen).slice(0, 40)} — не строка, используется «qwen»`);
+    }
+  }
 }
 
 function resolveEditors(raw, warnings) {

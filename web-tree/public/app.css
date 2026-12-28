@@ -18,6 +18,9 @@
 }
 
 * { box-sizing: border-box; }
+/* hidden обязан побеждать авторские display:flex/… — иначе панель терминала
+   видна всегда пустой и «открытие» выглядит как «ничего не произошло» (Safari тоже) */
+[hidden] { display: none !important; }
 html, body { height: 100%; }
 body {
   margin: 0;
@@ -240,6 +243,25 @@ body {
 .toast.err { background: #3a1512; color: #ffb3ae; border-color: #5a2320; }
 .toast.fade { opacity: 0; }
 
+/* ── ship-kit ──────────────────────────────────────────────────── */
+.shipkit {
+  margin-top: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--bg2);
+}
+.shipkit h3 { margin: 0 0 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.shipkit-run { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px dashed var(--border); }
+.shipkit-run:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+.shipkit-run-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.shipkit-slots { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.shipkit-slot { display: inline-flex; gap: 6px; align-items: center; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; }
+.shipkit-queue { margin-bottom: 6px; padding: 6px 10px; background: #3d3410; border-radius: 7px; }
+.shipkit-wait { color: var(--yellow); }
+.shipkit-journal { margin-bottom: 4px; color: var(--muted); }
+.shipkit-journal .failure { color: var(--red); }
+
 /* ── терминал ──────────────────────────────────────────────────── */
 .term-panel {
   height: 46%;
@@ -285,7 +307,7 @@ body {
   white-space: pre;
   min-height: 1em;
 }
-#term-probe { visibility: hidden; left: 2px; }
+#term-probe { visibility: hidden; left: 0; right: auto; width: max-content; }
 #term-cursor {
   position: absolute;
   background: rgba(255, 255, 255, .28);

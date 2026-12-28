@@ -176,6 +176,22 @@
       if (w.ahead != null && w.ahead > 0) badges.appendChild(el('span', 'b blue', '↑' + w.ahead));
       if (w.behind != null && w.behind > 0) badges.appendChild(el('span', 'b magenta', '↓' + w.behind));
       if (w.terminalAlive) badges.appendChild(el('span', 'b cyan', '⌨ терминал'));
+      // ship-kit: «🚢 <КЛЮЧ>: ждёт N» — жёлтый при N>0, зелёный при waiting=0, FAILURE — красная пометка
+      if (w.shipkit && w.shipkit.runs) {
+        for (const run of w.shipkit.runs.slice(0, 2)) {
+          let cls, text;
+          if (run.failures) { cls = 'red'; text = `🚢 ${run.key}: FAILURE`; }
+          else if (run.waiting.length) { cls = 'yellow'; text = `🚢 ${run.key}: ждёт ${run.waiting.length}`; }
+          else { cls = 'green'; text = `🚢 ${run.key}: закрыт`; }
+          const b = el('span', 'b ' + cls, text);
+          const wl = run.waiting.map((s) => `${s.slot} — ${s.wait}`).join('; ');
+          b.title = `ship-kit прогон ${run.key}: слоты ${run.slotsDone}/${run.slotsTotal}, открытых ${run.slotsOpen}` +
+            (wl ? `\nждёт человека: ${wl}` : '') + (run.failures ? `\nFAILURE × ${run.failures}` : '');
+          badges.appendChild(b);
+        }
+        const extra = w.shipkit.runs.length - 2;
+        if (extra > 0) badges.appendChild(el('span', 'b gray', `🚢 +${extra}`));
+      }
       row.appendChild(badges);
       row.addEventListener('click', () => this.select(p.name, w.path));
       return row;
@@ -253,8 +269,18 @@
 
       const row2 = el('div', 'row');
       const termBtn = el('button', 'btn', w.terminalAlive ? '⌨ терминал (живой)' : '⌨ открыть терминал');
-      termBtn.addEventListener('click', () => global.TermUI.open(w.path));
+      termBtn.title = 'оболочка «' + ((this.state && this.state.shell) || 'shell') + '» в этом ворктри';
+      termBtn.addEventListener('click', () => global.TermUI.open(w.path, 'shell'));
       row2.appendChild(termBtn);
+
+      // Qwen-сессия: та же WS-механика /term, но команда запуска — qwen (ключ qwen в конфиге)
+      const qwen = (this.state && this.state.qwen) || {};
+      const qwenBtn = el('button', 'btn', '🤖 Qwen-сессия');
+      qwenBtn.title = qwen.available
+        ? `сессия Qwen Code в этом ворктри (команда: «${qwen.command || 'qwen'}»)`
+        : `cli «${(qwen.command || 'qwen').split(' ')[0]}» не найден в PATH — сессия не стартует, панель покажет подсказку`;
+      qwenBtn.addEventListener('click', () => global.TermUI.open(w.path, 'qwen'));
+      row2.appendChild(qwenBtn);
 
       const createBtn = el('button', 'btn', '⑃ создать ворктри из этого');
       createBtn.title = 'новая ветка и чекаут на базе текущей';
@@ -272,6 +298,75 @@
       }
       actions.appendChild(row2);
       root.appendChild(actions);
+
+      // ship-kit: блок только если в ворктри есть .qwen/tmp/ship-kit
+      if (w.shipkit) root.appendChild(this.renderShipKit(w.shipkit));
+    },
+
+    /* ── ship-kit ───────────────────────────────────────────────── */
+
+    renderShipKit(sk) {
+      const box = el('div', 'shipkit');
+      const h = el('h3', null, '🚢 ship-kit');
+      if (sk.hasFailure) h.appendChild(el('span', 'b red', 'FAILURE'));
+      if (sk.gatesInFlight) h.appendChild(el('span', 'b blue', `гейты в полёте: ${sk.gatesInFlight}`));
+      box.appendChild(h);
+
+      for (const run of sk.runs) {
+        const rc = el('div', 'shipkit-run');
+        const head = el('div', 'shipkit-run-head');
+        head.appendChild(el('span', 'chip mono', run.key));
+        head.appendChild(el('span', 'muted small', `слоты ${run.slotsDone}/${run.slotsTotal} выполнено · открытых ${run.slotsOpen}`));
+        if (run.waiting.length) head.appendChild(el('span', 'b yellow', `ждёт человека: ${run.waiting.length}`));
+        else if (run.slotsTotal) head.appendChild(el('span', 'b green', 'все слоты закрыты'));
+        if (run.failures) head.appendChild(el('span', 'b red', `FAILURE × ${run.failures}`));
+        if (run.lastTs) head.appendChild(el('span', 'muted small mono', run.lastTs));
+        rc.appendChild(head);
+
+        // реестр слотов
+        const reg = el('div', 'shipkit-slots');
+        for (const s of run.slots || []) {
+          const line = el('span', 'shipkit-slot');
+          line.appendChild(el('span', 'mono small', s.slot));
+          const cls = s.status === 'выполнен' ? 'green' : s.status === 'ждёт человека' ? 'yellow' : 'gray';
+          const b = el('span', 'b ' + cls, s.status);
+          if (s.status === 'ждёт человека' && s.wait && s.wait !== '—') b.title = s.wait;
+          line.appendChild(b);
+          reg.appendChild(line);
+        }
+        if (run.slots && run.slots.length) rc.appendChild(reg);
+
+        // очередь «что ждёт тебя»
+        if (run.waiting.length) {
+          const q = el('div', 'shipkit-queue');
+          q.appendChild(el('div', 'muted small', 'ждёт тебя:'));
+          for (const s of run.waiting) {
+            const line = el('div', 'shipkit-wait mono small');
+            line.textContent = `${s.slot} — ${s.wait === '—' ? '?' : s.wait}`;
+            q.appendChild(line);
+          }
+          rc.appendChild(q);
+        }
+
+        // последние строки журнала (FAILURE — красным)
+        if (run.journal && run.journal.length) {
+          const j = el('div', 'shipkit-journal');
+          j.appendChild(el('div', 'muted small', 'журнал:'));
+          for (const line of run.journal) {
+            const row = el('div', 'mono small' + (/FAILURE/.test(line.text) ? ' failure' : ''));
+            row.textContent = `${line.ts} · ${line.text}`;
+            j.appendChild(row);
+          }
+          rc.appendChild(j);
+        }
+
+        // токены гейтов в полёте
+        for (const g of run.gates) {
+          rc.appendChild(el('div', 'muted small mono', `⏳ гейт: ${g.slot} (${g.cls}) — ${g.file}`));
+        }
+        box.appendChild(rc);
+      }
+      return box;
     },
 
     async openIde(path, editor) {

@@ -62,6 +62,12 @@ function relayEnv(cols, rows) {
   return env;
 }
 
+/** Tcl-безопасное слово для expect-скрипта (как в продовом мосту). */
+function tclWord(w) {
+  if (/^[A-Za-z0-9_./:=,-]+$/.test(w)) return w;
+  return '{' + String(w).replace(/([{}\\])/g, '\\$1') + '}';
+}
+
 /** Дописать в кольцевой буфер, подрезав голову до лимита по границе кодпоинта. */
 function appendRing(ring, buf) {
   let b = ring.length ? Buffer.concat([ring, buf]) : Buffer.from(buf);
@@ -78,10 +84,12 @@ class TermSession {
    * @param {TerminalManager} mgr
    * @param {string} cwd
    * @param {{cols:number, rows:number}} size
+   * @param {'shell'|'qwen'} kind — тип сессии (одна живая на ворктри)
    */
-  constructor(mgr, cwd, size) {
+  constructor(mgr, cwd, size, kind = 'shell') {
     this.mgr = mgr;
     this.cwd = cwd;
+    this.kind = kind === 'qwen' ? 'qwen' : 'shell';
     this.mode = mgr.mode;
     this.cols = clampInt(size.cols, 80, 10, 500);
     this.rows = clampInt(size.rows, 24, 4, 300);
@@ -103,8 +111,8 @@ class TermSession {
     this._tailPos = 0;
     this._tailWatcher = null;
     this._suppressSpawnLine = false;
-    this.tmuxName = mgr.tmuxNameFor(cwd);
-    this.termLogFile = path.join(os.tmpdir(), `webtree-term-${sha1hex(cwd).slice(0, 12)}.log`);
+    this.tmuxName = mgr.tmuxNameFor(cwd, this.kind);
+    this.termLogFile = path.join(os.tmpdir(), `webtree-term-${this.kind === 'qwen' ? 'q' : 's'}${sha1hex(cwd).slice(0, 12)}.log`);
   }
 
   /* ── жизненный цикл ─────────────────────────────────────────────── */
@@ -124,26 +132,38 @@ class TermSession {
     else this._startRelay();
   }
 
+  /** Слова команды запуска для текущего типа сессии. */
+  _commandWords() {
+    return this.kind === 'qwen' ? this.mgr.qwenArgv : [this.mgr.shell];
+  }
+
   _startRelay() {
-    const shell = this.mgr.shell;
-    if (!/^[A-Za-z0-9._/-]+$/.test(shell)) {
-      this._fatal(`shell «${shell}» не проходит проверку имени — поправьте shell в конфиге`);
+    const words = this._commandWords();
+    if (this.kind === 'shell' && !/^[A-Za-z0-9._/-]+$/.test(words[0])) {
+      this._fatal(`shell «${words[0]}» не проходит проверку имени — поправьте shell в конфиге`);
+      return;
+    }
+    if (this.kind === 'qwen' && !this.mgr.isQwenAvailable()) {
+      // честная деградация: кнопка есть, но запуск невозможен — говорим почему
+      this._fatal(`не найдено: cli «${words[0]}» в PATH — поставь qwen или поправь ключ «qwen» в project-tree.json`);
       return;
     }
     const env = relayEnv(this.cols, this.rows);
     const gen = this._gen;
     if (this.mode === 'expect') {
-      // stty_init задаёт размер pty ДО exec: TUI рисуют широкие экраны вместо дефолта 80×24
-      const script = `log_user 0; set stty_init "cols ${this.cols} rows ${this.rows}"; spawn ${shell}; interact`;
+      // stty_init задаёт размер pty ДО exec: TUI (и Qwen Code) рисуют широкие
+      // экраны вместо дефолта 80×24; слова команды Tcl-экранируются
+      const script = `log_user 0; set stty_init "cols ${this.cols} rows ${this.rows}"; spawn ${words.map(tclWord).join(' ')}; interact`;
       this.proc = spawn(this.mgr.expectPath, ['-c', script], { cwd: this.cwd, env });
-      this._suppressSpawnLine = true; // expect может напечатать «spawn <shell>» — выкинем
+      this._suppressSpawnLine = true; // expect может напечатать «spawn …» — выкинем
     } else {
-      const shellPath = findInPath(shell) || `/bin/${shell}`;
-      if (!findInPath(shell) && !fs.existsSync(shellPath)) {
-        this._fatal(`оболочка не найдена: ${shell}`);
+      const exe = findInPath(words[0]) || `/bin/${words[0]}`;
+      if (!findInPath(words[0]) && !fs.existsSync(exe)) {
+        this._fatal(`не найдено: ${words.join(' ')}`);
         return;
       }
-      this.proc = spawn(shellPath, ['-i'], { cwd: this.cwd, env });
+      const args = this.kind === 'qwen' ? words.slice(1) : ['-i'];
+      this.proc = spawn(exe, args, { cwd: this.cwd, env });
     }
     this.decoder = new StringDecoder('utf8');
     this.proc.stdout.on('data', (buf) => { if (gen === this._gen) this._onOut(buf); });
@@ -160,14 +180,16 @@ class TermSession {
       this._markDead(`процесс завершён (код ${code == null ? '?' : code}${signal ? `, сигнал ${signal}` : ''})`);
     });
     this.alive = true;
-    this._broadcast({ op: 'status', alive: true, mode: this.mode, cols: this.cols, rows: this.rows });
+    this._broadcast({ op: 'status', alive: true, mode: this.mode, kind: this.kind, cols: this.cols, rows: this.rows });
   }
 
   async _startTmux() {
     const t = this.mgr.tmux;
     const has = await t(['has-session', '-t', this.tmuxName]);
     if (!has.ok) {
-      const r = await t(['new-session', '-d', '-s', this.tmuxName, '-x', String(this.cols), '-y', String(this.rows), '-c', this.cwd, this.mgr.shell]);
+      // команда — одна строка для sh -c внутри tmux (слова проверены на безопасный алфавит)
+      const command = this._commandWords().join(' ');
+      const r = await t(['new-session', '-d', '-s', this.tmuxName, '-x', String(this.cols), '-y', String(this.rows), '-c', this.cwd, command]);
       if (!r.ok) {
         this._fatal('tmux new-session: ' + firstLines(r.stderr, 4));
         return;
@@ -185,7 +207,7 @@ class TermSession {
     }
     try { this._tailPos = fs.statSync(this.termLogFile).size; } catch { this._tailPos = 0; }
     this.alive = true;
-    this._broadcast({ op: 'status', alive: true, mode: 'tmux', cols: this.cols, rows: this.rows });
+    this._broadcast({ op: 'status', alive: true, mode: 'tmux', kind: this.kind, cols: this.cols, rows: this.rows });
     this._startTail();
     this._sendSnapshotToAll(); // экран сессии, жившей до сервера/без клиентов
   }
@@ -279,7 +301,10 @@ class TermSession {
       if (this.clients.size === 0) this.mgr._scheduleReap(this);
     });
     ws.on('text', (str) => { this._clientFrame(str); });
-    ws.sendOp({ op: 'hello', mode: this.mode, cwd: this.cwd, cols: this.cols, rows: this.rows, alive: this.alive });
+    ws.sendOp({ op: 'hello', mode: this.mode, kind: this.kind, cwd: this.cwd, cols: this.cols, rows: this.rows, alive: this.alive });
+    // если сессия умерла ДО подключения (например, cli qwen не найден) — причину
+    // клиент должен получить, а не молчание
+    if (!this.alive) ws.sendOp({ op: 'status', alive: false, reason: this.deadReason });
     // снапшот: без него клиент, подключившийся позже старта, видит пустой экран
     if (this.mode === 'tmux') this._sendSnapshotTo(ws);
     else if (this.ring.length) ws.sendText(this.ring.toString('utf8'));
@@ -388,21 +413,28 @@ class TermSession {
     this.writeInput(str).catch(() => {});
   }
 
-  async restart() {
+  /**
+   * Перезапуск сессии; newKind — переключение «терминал ⇄ Qwen-сессия»
+   * (одна живая сессия на ворктри: смена типа = рестарт).
+   */
+  async restart(newKind) {
     if (this._outFlushTimer) { clearTimeout(this._outFlushTimer); this._outFlushTimer = null; }
     this._outBatch = null;
     if (this.mode === 'tmux') {
-      await this.mgr.tmux(['kill-session', '-t', this.tmuxName]);
+      await this.mgr.tmux(['kill-session', '-t', this.tmuxName]); // старое имя — до смены типа
       this._stopTail();
       this.ring = Buffer.alloc(0);
-      this._outBatch = null;
       if (this.decoder) { this.decoder.end(); this.decoder = null; }
     } else {
       this._killProc();
       this.ring = Buffer.alloc(0);
-      this._outBatch = null;
       if (this.decoder) { this.decoder.end(); this.decoder = null; }
-      this._markDead('перезапуск…');
+      this._markDead(newKind && newKind !== this.kind ? 'переключение типа сессии…' : 'перезапуск…');
+    }
+    if (newKind && newKind !== this.kind) {
+      this.kind = newKind === 'qwen' ? 'qwen' : 'shell';
+      this.tmuxName = this.mgr.tmuxNameFor(this.cwd, this.kind);
+      this.termLogFile = path.join(os.tmpdir(), `webtree-term-${this.kind === 'qwen' ? 'q' : 's'}${sha1hex(this.cwd).slice(0, 12)}.log`);
     }
     await this.start();
   }
@@ -448,10 +480,12 @@ class TermSession {
 
 class TerminalManager {
   /**
-   * @param {{shell: string, modeOverride?: string}} opts
+   * @param {{shell: string, qwen?: string, modeOverride?: string}} opts
    */
   constructor(opts) {
     this.shell = opts.shell;
+    this.qwenCommand = String(opts.qwen || 'qwen').trim() || 'qwen';
+    this.qwenArgv = this.qwenCommand.split(/\s+/).filter(Boolean);
     this.tmuxPath = findInPath('tmux');
     this.expectPath = findInPath('expect');
     const forced = String(process.env.WEBTREE_TERM_MODE || (opts.modeOverride || '')).toLowerCase();
@@ -459,18 +493,27 @@ class TerminalManager {
       ? forced
       : (this.tmuxPath ? 'tmux' : this.expectPath ? 'expect' : 'pipe');
     if (this.mode === 'tmux' && !this.tmuxPath) this.mode = this.expectPath ? 'expect' : 'pipe';
-    this.sessions = new Map(); // cwd → TermSession
+    this.sessions = new Map(); // cwd → TermSession (одна живая на ворктри, любого типа)
     this._pingTimer = setInterval(() => this._pingAll(), PING_EVERY_MS);
     if (this._pingTimer.unref) this._pingTimer.unref();
   }
 
+  /** Есть ли cli qwen-команды в PATH. */
+  isQwenAvailable() {
+    return !!findInPath(this.qwenArgv[0]);
+  }
+
   /** Подключение WS-клиента к сессии ворктри (создаёт при необходимости). */
-  async attach(ws, cwd, size) {
+  async attach(ws, cwd, size, kind = 'shell') {
     let s = this.sessions.get(cwd);
     if (!s || !s.alive) {
-      s = new TermSession(this, cwd, size);
+      // новая сессия (мёртвая — тоже новая: для tmux _startTmux переиспользует живую)
+      s = new TermSession(this, cwd, size, kind);
       this.sessions.set(cwd, s);
       await s.start();
+    } else if (s.kind !== kind) {
+      // одна живая сессия на ворктри: смена типа («терминал» ⇄ «Qwen») = рестарт
+      await s.restart(kind);
     } else if (s.mode === 'tmux' && !s._tailTimer) {
       // сервер нашёл живую tmux-сессию после рестарта — продолжаем хвост
       await s._startTmux();
@@ -479,24 +522,23 @@ class TerminalManager {
     return s;
   }
 
-  /** Жив ли терминал в этом ворктри (для бейджа в дереве). */
+  /** Жив ли терминал в этом ворктри — shell или qwen (для бейджа в дереве). */
   async isAlive(cwd) {
     const s = this.sessions.get(cwd);
-    if (this.mode === 'tmux') {
-      if (s && s.alive) return true;
-      // сессия могла пережить рестарт сервера — пробуем по имени
-      if (this.tmuxPath) {
-        const r = await this.tmux(['has-session', '-t', this.tmuxNameFor(cwd)]);
-        return r.ok;
-      }
-      return false;
+    if (s && s.alive) return true;
+    if (this.mode === 'tmux' && this.tmuxPath) {
+      // сессия могла пережить рестарт сервера — пробуем по именам обоих типов
+      const a = await this.tmux(['has-session', '-t', this.tmuxNameFor(cwd, 'shell')]);
+      if (a.ok) return true;
+      const b = await this.tmux(['has-session', '-t', this.tmuxNameFor(cwd, 'qwen')]);
+      return b.ok;
     }
-    return !!(s && s.alive);
+    return false;
   }
 
-  tmuxNameFor(cwd) {
+  tmuxNameFor(cwd, kind = 'shell') {
     const base = path.basename(String(cwd)).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'wt';
-    return `wt-${base}-${sha1hex(cwd).slice(0, 8)}`;
+    return `${kind === 'qwen' ? 'wq' : 'wt'}-${base}-${sha1hex(cwd).slice(0, 8)}`;
   }
 
   tmux(args) {
@@ -547,7 +589,7 @@ class TerminalManager {
   sessionsInfo() {
     const out = [];
     for (const [cwd, s] of this.sessions) {
-      out.push({ cwd, mode: s.mode, alive: s.alive, clients: s.clients.size, outBytes: s.counters.outBytes, inBytes: s.counters.inBytes });
+      out.push({ cwd, kind: s.kind, mode: s.mode, alive: s.alive, clients: s.clients.size, outBytes: s.counters.outBytes, inBytes: s.counters.inBytes });
     }
     return out;
   }
@@ -564,4 +606,4 @@ class TerminalManager {
   }
 }
 
-module.exports = { TerminalManager, TermSession, appendRing, TMUX_KEYS };
+module.exports = { TerminalManager, TermSession, appendRing, TMUX_KEYS, tclWord };

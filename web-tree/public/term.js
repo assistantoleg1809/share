@@ -50,12 +50,12 @@
 
     /** Ширина глифа при базовом кегле (линейна к font-size — мерим один раз). */
     baseCharW() {
-      if (this._baseCharW == null) {
-        const prev = this.body.style.fontSize;
-        this.setFontSize(BASE_FONT);
-        this._baseCharW = this.charW;
-        if (prev && prev !== BASE_FONT + 'px') this.setFontSize(parseInt(prev, 10));
-      }
+      if (this._baseCharW != null && this._baseCharW > 1) return this._baseCharW;
+      const prev = this.body.style.fontSize;
+      this.setFontSize(BASE_FONT);
+      this._measure();
+      this._baseCharW = this.charW > 1 ? this.charW : 8.4; // скрытая панель → нули: дефолт, пересчитается при показе
+      if (prev && prev !== BASE_FONT + 'px') this.setFontSize(parseInt(prev, 10));
       return this._baseCharW;
     }
 
@@ -63,16 +63,26 @@
     fitFixed(fixedCols) {
       const base = this.baseCharW();
       const avail = this.body.clientWidth - 4;
+      if (avail <= 0) return;
       const scale = avail / (fixedCols * base);
       const size = Math.max(7, Math.min(BASE_FONT, Math.floor(BASE_FONT * scale)));
       this.setFontSize(size);
     }
 
     grid() {
+      if (!this.charW || this.charW < 1 || !this.lineH) this._measure(); // панель была скрыта — метрики нулевые
+      const charW = this.charW > 1 ? this.charW : 8.4;
+      const lineH = this.lineH > 1 ? this.lineH : 19;
       return {
-        cols: Math.max(10, Math.floor((this.body.clientWidth - 4) / this.charW)),
-        rows: Math.max(4, Math.floor(this.body.clientHeight / this.lineH)),
+        cols: Math.max(10, Math.floor((this.body.clientWidth - 4) / charW)),
+        rows: Math.max(4, Math.floor(this.body.clientHeight / lineH)),
       };
+    }
+
+    /** Пересчёт метрик — панель только что показана (при hidden макет нулевой). */
+    remeasure() {
+      this._measure();
+      this._baseCharW = this.charW > 1 ? this.charW : null;
     }
 
     reset(model) {
@@ -144,6 +154,7 @@
     model: null,
     view: null,
     cwd: null,
+    kind: null,
     mode: null,
     alive: null,
     fixedCols: null,
@@ -167,14 +178,16 @@
       this._updateCounters();
     },
 
-    open(cwd) {
-      if (this.cwd === cwd && this.ws && this.ws.readyState <= WebSocket.OPEN) {
+    open(cwd, kind) {
+      kind = kind === 'qwen' ? 'qwen' : 'shell';
+      if (this.cwd === cwd && this.kind === kind && this.ws && this.ws.readyState <= WebSocket.OPEN) {
         this.panel.hidden = false;
         this.body.focus();
         return;
       }
       this._disconnect();
       this.cwd = cwd;
+      this.kind = kind;
       this.model = new global.TermModel();
       this.view.reset(this.model);
       this.mode = null;
@@ -182,13 +195,15 @@
       this.fixedCols = null;
       this.counters = { sent: 0, rx: 0, frames: 0, dropped: 0 };
       this.panel.hidden = false;
+      this.view.remeasure(); // при hidden макет нулевой — мерим после показа
       document.getElementById('term-path').textContent = cwd;
       document.getElementById('term-path').title = cwd;
       this._setStatus('connect', 'подключение…');
+      document.getElementById('term-mode').textContent = kind === 'qwen' ? 'Qwen-сессия' : 'терминал';
       document.getElementById('term-dead').hidden = true;
 
       const g = this.view.grid();
-      const url = `ws://${location.host}/term?cwd=${encodeURIComponent(cwd)}&cols=${g.cols}&rows=${g.rows}`;
+      const url = `ws://${location.host}/term?cwd=${encodeURIComponent(cwd)}&kind=${kind}&cols=${g.cols}&rows=${g.rows}`;
       try {
         this.ws = new WebSocket(url);
       } catch (e) {
@@ -221,7 +236,8 @@
         this.view.reset(this.model);
       } else if (this.cwd) {
         const cwd = this.cwd;
-        this.open(cwd); // сервер умер или закрыл соединение — переподключаемся
+        const kind = this.kind;
+        this.open(cwd, kind); // сервер умер или закрыл соединение — переподключаемся
       }
     },
 
@@ -252,8 +268,9 @@
         case 'hello':
           this.mode = o.mode;
           this.alive = o.alive;
+          this.kind = o.kind === 'qwen' ? 'qwen' : 'shell';
           this.panel.dataset.mode = o.mode;
-          document.getElementById('term-mode').textContent = 'режим: ' + o.mode;
+          document.getElementById('term-mode').textContent = (this.kind === 'qwen' ? 'Qwen-сессия' : 'терминал') + ' · ' + o.mode;
           if (o.mode === 'tmux') {
             this.fixedCols = null;
             this._sendResize();
@@ -268,7 +285,9 @@
           this._updateAlive(o.reason);
           break;
         case 'error':
+          // честная деградация, не молчание (например: cli qwen не найден)
           this._setStatus('err', String(o.message || 'ошибка'));
+          this._showDead(String(o.message || 'ошибка'));
           break;
         default: break;
       }
