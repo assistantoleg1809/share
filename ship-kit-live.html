@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ship-kit · живая консоль</title>
+<style>
+  :root{
+    --bg:#0a0e16; --panel:#101724; --panel2:#0c121d; --panel3:#141d2d;
+    --line:#1d2939; --line2:#2b3b55;
+    --ink:#e9eff7; --muted:#93a3ba; --dim:#64768f;
+    --task:#5b9bff; --pr:#f2a54a; --ci:#ab94ff; --diag:#f87a72; --core:#41d692; --mutc:#8296ad;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  }
+  html{color-scheme:dark}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--sans)}
+  body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;
+    background:
+      radial-gradient(900px 480px at 12% -6%,rgba(91,155,255,.11),transparent 62%),
+      radial-gradient(760px 480px at 50% 112%,rgba(65,214,146,.06),transparent 62%);}
+  body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background-image:linear-gradient(rgba(147,163,186,.04) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(147,163,186,.04) 1px,transparent 1px);
+    background-size:38px 38px;
+    -webkit-mask-image:radial-gradient(1200px 700px at 50% 0,#000 30%,transparent 90%);
+            mask-image:radial-gradient(1200px 700px at 50% 0,#000 30%,transparent 90%);}
+  .wrap{max-width:1320px;margin:0 auto;padding:0 18px}
+  .mono{font-family:var(--mono)}
+  a{color:var(--task);text-decoration:none}
+  code{font:12.5px/1.5 var(--mono);background:rgba(147,163,186,.12);border:1px solid rgba(147,163,186,.14);
+    border-radius:6px;padding:1px 6px;white-space:nowrap;color:#cfe0f5}
+
+  header.top{padding:18px 0 12px}
+  .kick{font:600 11px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--core)}
+  h1{margin:8px 0 0;font-size:24px;letter-spacing:-.02em;font-weight:750}
+  .toprow{display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin-top:12px}
+  .chip{font:600 11.5px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:999px;
+    padding:4px 11px;background:rgba(20,29,45,.7);white-space:nowrap}
+  .chip b{color:#f2c94c;font-weight:600}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#5b6b84;margin-right:6px;vertical-align:0}
+  .on .dot{background:var(--core);box-shadow:0 0 8px rgba(65,214,146,.8)}
+  .off .dot{background:#c0504a}
+  .btn{font:650 13px var(--sans);border-radius:10px;padding:8px 15px;cursor:pointer;border:1px solid transparent;
+    transition:.15s;color:#fff}
+  .btn:active{transform:translateY(1px)}
+  .btn-go{background:linear-gradient(180deg,#5b9bff,#3d74d8)}
+  .btn-go:hover{filter:brightness(1.1)}
+  .btn-ok{background:linear-gradient(180deg,#3fd490,#22a56c)}
+  .btn-ghost{background:transparent;border-color:var(--line2);color:var(--muted)}
+  .btn-ghost:hover{color:var(--ink)}
+  .ed{cursor:pointer;font:600 11.5px var(--mono);color:var(--muted);border:1px solid var(--line);
+    border-radius:999px;padding:4px 11px;background:var(--panel2);user-select:none}
+  .ed.on{color:#fff;border-color:rgba(91,155,255,.6);background:rgba(91,155,255,.16)}
+
+  .console{border:1px solid var(--line);border-radius:16px;overflow:hidden;
+    background:linear-gradient(180deg,#111a2b,#0d1421);box-shadow:0 30px 80px -40px rgba(0,0,0,.8);
+    display:grid;grid-template-columns:1.35fr .95fr;min-height:640px}
+  .pan{border-right:1px solid var(--line);min-width:0;display:flex;flex-direction:column}
+  .pan:last-child{border-right:none}
+  .pan-h{display:flex;align-items:center;gap:8px;padding:11px 15px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .tdots{display:flex;gap:6px}
+  .tdots span{width:10px;height:10px;border-radius:50%;background:#2c3b53}
+  .tdots span:nth-child(1){background:#c0504a}.tdots span:nth-child(2){background:#c79a3e}.tdots span:nth-child(3){background:#3f9e67}
+  .pan-h .pt{font:11px var(--mono);color:var(--dim)}
+  .pan-h .pt b{color:#8fa2bc;font-weight:600}
+
+  /* терминал */
+  #screen{flex:1;min-height:460px;overflow-y:auto;padding:10px 14px;background:#070b12;
+    font:12.5px/1.45 var(--mono);white-space:pre;cursor:text;outline:none}
+  #screen:focus{background:#060a10}
+  .tr-line{min-height:1.45em}
+  .c30{color:#4a5a72}.c31{color:#f87a72}.c32{color:#41d692}.c33{color:#f2c94c}
+  .c34{color:#5b9bff}.c35{color:#c3b2ff}.c36{color:#5fd4d0}.c37{color:#e9eff7}
+  .b30{color:#93a3ba}.b31{color:#ff9d94}.b32{color:#5fe3a6}.b33{color:#ffe08a}
+  .b34{color:#85b3ff}.b35{color:#dcccff}.b36{color:#8fe6e2}.b37{color:#ffffff}
+  .bo{font-weight:700}
+  .cur{background:#8fe6b8;color:#070b12}
+  .tbar{border-top:1px solid var(--line);padding:8px 15px;font:11px var(--mono);color:var(--dim);
+    display:flex;gap:14px;flex-wrap:wrap;background:rgba(12,18,29,.6)}
+  .tbar b{color:#8fa2bc;font-weight:600}
+
+  /* состояние */
+  .side{display:flex;flex-direction:column;min-width:0}
+  .side-h{padding:10px 15px;border-bottom:1px solid var(--line)}
+  .side-h h3{margin:0;font:650 12px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
+  .side-b{padding:12px 15px;overflow-y:auto;flex:1}
+  .runrow{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .rk{cursor:pointer;font:600 12px var(--mono);color:var(--muted);border:1px solid var(--line);
+    border-radius:999px;padding:4px 12px;background:var(--panel2);user-select:none}
+  .rk.on{color:#fff;border-color:rgba(91,155,255,.6);background:rgba(91,155,255,.16)}
+  .rk.arch{opacity:.5}
+  .qitem{border:1px solid rgba(242,201,76,.35);border-radius:9px;padding:8px 11px;margin-bottom:8px;
+    background:linear-gradient(180deg,rgba(242,201,76,.07),transparent)}
+  .qitem .qh{font:600 12px var(--mono);color:#ffd9a3}
+  .qitem .qs{font:11px var(--mono);color:var(--dim);margin-top:3px}
+  .qitem .qb{margin-top:7px;display:inline-block;cursor:pointer;font:600 11px var(--mono);color:#cfe0f5;
+    border:1px solid var(--line2);border-radius:7px;padding:3px 9px;background:rgba(20,29,45,.7)}
+  .qitem .qb:hover{border-color:rgba(91,155,255,.6)}
+  .qempty{font:12px var(--mono);color:#4a5a72;padding:6px 0}
+  table.registry{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:12px}
+  .registry th{font:600 10px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--dim);
+    text-align:left;padding:5px 8px;border-bottom:1px solid var(--line)}
+  .registry td{padding:5px 8px;border-bottom:1px solid rgba(29,41,57,.55);vertical-align:middle}
+  .registry tr:last-child td{border-bottom:none}
+  .registry .sl{font:600 11.5px var(--mono);color:#cfe0f5;white-space:nowrap}
+  .registry .wt{color:var(--muted);font-size:11px}
+  .registry .at{color:var(--dim);font:11px var(--mono);text-align:right;white-space:nowrap}
+  .st{display:inline-flex;align-items:center;gap:5px;border-radius:6px;padding:1px 7px;font:600 10.5px var(--mono);
+    border:1px solid transparent;white-space:nowrap}
+  .st::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+  .st-open{color:#85b3ff;background:rgba(91,155,255,.1);border-color:rgba(91,155,255,.3)}
+  .st-wait{color:#f2c94c;background:rgba(242,201,76,.1);border-color:rgba(242,201,76,.3)}
+  .st-done{color:#5fe3a6;background:rgba(65,214,146,.1);border-color:rgba(65,214,146,.3)}
+  .gates{font:11px var(--mono);color:#cabfff;margin-bottom:12px}
+  .gates b{color:#ffd9a3}
+  .jfeed{font:11.5px/1.66 var(--mono);background:#070b12;border:1px solid var(--line);border-radius:9px;
+    padding:9px 11px;max-height:230px;overflow-y:auto}
+  .jrow{display:flex;gap:8px}
+  .jrow .ts{color:#43536b;flex:0 0 auto;font-size:10px;padding-top:1px}
+  .jrow .tx{min-width:0;word-break:break-word}
+  .j-i .tx{color:#a9bede}.j-o .tx{color:#5fe3a6}.j-e .tx{color:#ff9d94}.j-w .tx{color:#f2c94c}
+  .nfeed{font:11.5px/1.6 var(--mono);margin-top:10px}
+  .nrow{display:flex;gap:7px;margin:3px 0}
+  .nrow i{font-style:normal;flex:0 0 auto;font-size:10px;border-radius:4px;padding:0 5px;color:#0a0e16;font-weight:700}
+  .n-ok i{background:#41d692}.n-err i{background:#f87a72}.n-wait i{background:#f2c94c}.n-info i{background:#8296ad}
+  .nrow .tx{color:#93a3ba;min-width:0;word-break:break-word}
+
+  .toast{position:fixed;right:20px;bottom:20px;z-index:100;max-width:420px;
+    border:1px solid rgba(65,214,146,.5);border-radius:12px;padding:12px 15px;
+    background:linear-gradient(180deg,#1a2334,#131b29);box-shadow:0 20px 60px -20px rgba(0,0,0,.8);
+    font-size:13px;color:#e9eff7;animation:jin .25s ease}
+  .toast b{color:#5fe3a6}
+  @keyframes jin{from{opacity:0;transform:translateY(4px)}}
+  footer{margin-top:26px;color:var(--dim);font-size:12px;border-top:1px solid var(--line);padding:14px 0 40px;line-height:1.7}
+
+  @media (max-width:1000px){
+    .console{grid-template-columns:1fr}
+    .pan{border-right:none;border-bottom:1px solid var(--line)}
+    .pan:last-child{border-bottom:none}
+    #screen{min-height:380px}
+  }
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="kick">ship-kit · живая консоль — терминал и файлы, без ACP</div>
+    <h1>Мост <span class="mono" id="hMode">—</span></h1>
+    <div class="toprow">
+      <span class="chip" id="cWs"><span class="dot"></span>терминал WS</span>
+      <span class="chip" id="cSse"><span class="dot"></span>события SSE</span>
+      <span class="chip" id="cState"><span class="dot"></span>/state</span>
+      <span class="chip">прогонов: <b id="hRuns">0</b></span>
+      <span class="chip">очередь: <b id="hQ">0</b></span>
+      <span class="ed" data-ed="zed">Zed</span>
+      <span class="ed" data-ed="cursor">Cursor</span>
+      <span class="ed" data-ed="vscode">VS Code</span>
+      <span class="ed" data-ed="idea">JetBrains</span>
+      <span class="ed" data-ed="trae">Trae</span>
+      <button class="btn btn-go" id="btnIde">⌘ открыть IDE</button>
+      <button class="btn btn-ghost" id="btnTerm">▸ терминал</button>
+      <button class="btn btn-ghost" id="btnRestart">⟳ сессия</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="console">
+    <div class="pan">
+      <div class="pan-h"><div class="tdots"><span></span><span></span><span></span></div>
+        <span class="pt">терминал · <b>кликни для фокуса — ввод идёт агенту</b></span></div>
+      <div id="screen" tabindex="0" spellcheck="false" autocapitalize="off" autocomplete="off"></div>
+      <div class="tbar">
+        <span>режим: <b id="tMode">—</b></span><span>команда: <b id="tCmd">—</b></span>
+        <span>прогонов в файле: <b id="tRuns">—</b></span>
+        <span id="tHint">Enter, стрелки, Ctrl+C — как в терминале</span>
+      </div>
+    </div>
+    <div class="pan side">
+      <div class="side-h"><h3>«что ждёт тебя» · реестры прогонов</h3></div>
+      <div class="side-b">
+        <div class="runrow" id="runrow"></div>
+        <div id="queue"></div>
+        <div id="regwrap"></div>
+        <div class="gates" id="gates"></div>
+        <div class="jfeed" id="jfeed"></div>
+        <div class="nfeed" id="nfeed"><span class="qempty">события моста появятся здесь</span></div>
+      </div>
+    </div>
+  </div>
+  <footer>
+    Живая консоль моста <code>ship-kit-bridge.js</code>: терминал — WS <code>/term</code> (собственный ANSI-рендер, без внешних библиотек), состояние — детерминированный парсер план-файлов через <code>/state</code> и SSE <code>/events</code>. Фразы из очереди подставляются кнопкой — Enter остаётся за тобой; 🔒-гейты подтверждай в терминале как обычно. Если страница открыта без моста — панели покажут «мост не найден»: запусти <code>node ship-kit-bridge.js</code> и открой <code>http://127.0.0.1:7788/</code>.
+  </footer>
+</main>
+
+<script>
+(function(){
+"use strict";
+var $=function(s){return document.querySelector(s)};
+var LP=location.protocol;
+var HOST=LP==="http:"?location.host:"127.0.0.1:7788";
+var BASE="http://"+HOST;
+var TOKEN=(location.search.match(/[?&]token=([^&]+)/)||[])[1]||"";
+
+/* ═══ мини-ANSI терминал ═══ */
+var T={rows:[],cy:0,cx:0,fg:null,bg:null,bo:false,dirty:false};
+function ensureRow(y){while(T.rows.length<=y)T.rows.push([]);return T.rows[y];}
+function put(y,x,ch){
+  if(y<0)y=0;if(x<0)x=0;
+  var r=ensureRow(y);
+  while(r.length<=x)r.push(null);
+  r[x]={c:ch,fg:T.fg,bg:T.bg,bo:T.bo};
+  T.dirty=true;
+}
+function feed(s){
+  var i=0,n=s.length;
+  while(i<n){
+    var ch=s[i];
+    if(ch==="\x1b"){
+      if(i+1>=n)break;
+      var nx=s[i+1];
+      if(nx==="["){
+        var j=i+2,params="";
+        while(j<n&&!/[A-Za-z]/.test(s[j])){params+=s[j];j++;}
+        if(j>=n)break;
+        var fin=s[j];i=j+1;
+        csi(params,fin);
+      }else if(nx==="]"){
+        var k=i+2;
+        while(k<n&&s[k]!=="\x07"&&!(s[k]==="\x1b"&&s[k+1]==="\\"))k++;
+        i=(s[k]==="\x07")?k+1:k+2; // OSC (заголовок окна) — пропускаем
+      }else{i+=2;} // прочие ESC — игнор
+      continue;
+    }
+    if(ch==="\r"){T.cx=0;i++;continue;}
+    if(ch==="\n"){T.cy++;i++;continue;}
+    if(ch==="\b"){T.cx=Math.max(0,T.cx-1);i++;continue;}
+    if(ch==="\t"){T.cx=(Math.floor(T.cx/8)+1)*8;i++;continue;}
+    put(T.cy,T.cx,ch);T.cx++;i++;
+  }
+  if(T.rows.length>T.cy+1){T.rows.length=T.cy+1;} // TUI обычно не пишет ниже курсора
+  schedule();
+}
+function csi(params,fin){
+  var priv=params.charAt(0)==="?"||params.charAt(0)==="<";
+  var raw=priv?params.slice(1):params;
+  var ps=raw.length?raw.split(";").map(function(x){return parseInt(x,10)||0}):[0];
+  var p1=ps[0]||0,p2=ps.length>1?(ps[1]||0):0;
+  switch(fin){
+    case"H":case"f":T.cy=Math.max(0,(p1||1)-1);T.cx=Math.max(0,(p2||1)-1);break;
+    case"A":T.cy=Math.max(0,T.cy-(p1||1));break;
+    case"B":T.cy+=(p1||1);break;
+    case"C":T.cx+=(p1||1);break;
+    case"D":T.cx=Math.max(0,T.cx-(p1||1));break;
+    case"G":T.cx=Math.max(0,(p1||1)-1);break;
+    case"d":T.cy=Math.max(0,(p1||1)-1);break;
+    case"E":T.cy+=(p1||1);T.cx=0;break;
+    case"F":T.cy=Math.max(0,T.cy-(p1||1));T.cx=0;break;
+    case"J":
+      if(p1===0){var r=ensureRow(T.cy);r.length=Math.min(r.length,T.cx);T.rows.length=T.cy+1;}
+      else if(p1===1){var r1=ensureRow(T.cy);for(var a=0;a<=T.cx&&a<r1.length;a++)r1[a]=null;}
+      else{T.rows=[];T.cy=0;T.cx=0;}
+      T.dirty=true;break;
+    case"K":
+      var r2=ensureRow(T.cy);
+      if(p1===0)r2.length=Math.min(r2.length,T.cx);
+      else if(p1===1){for(var b=0;b<=T.cx&&b<r2.length;b++)r2[b]=null;}
+      else{r2.length=0;}
+      T.dirty=true;break;
+    case"m":sgr(priv?raw:raw);break;
+  }
+}
+function sgr(raw){
+  if(!raw){T.fg=null;T.bg=null;T.bo=false;return;}
+  var ps=raw.split(";"),i;
+  for(i=0;i<ps.length;i++){
+    var v=parseInt(ps[i],10);
+    if(ps[i]==="")v=0;
+    if(v===0){T.fg=null;T.bg=null;T.bo=false;}
+    else if(v===1)T.bo=true;
+    else if(v===22)T.bo=false;
+    else if(v>=30&&v<=37)T.fg="c"+v;
+    else if(v===39)T.fg=null;
+    else if(v>=40&&v<=47)T.bg=null; /* фон упрощён до дефолта */
+    else if(v===49)T.bg=null;
+    else if(v>=90&&v<=97)T.fg="b"+(v-60);
+  }
+}
+var rafT=null;
+function schedule(){if(rafT)return;rafT=requestAnimationFrame(render);}
+function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;")}
+function render(){
+  rafT=null;
+  if(!T.dirty)return;T.dirty=false;
+  var html="";
+  for(var y=0;y<T.rows.length;y++){
+    var row=T.rows[y],line="";
+    var curFg=null,curBo=false,open=false,txt="";
+    var flush=function(){if(open)line+="</span>";open=false;txt="";};
+    var openSpan=function(fg,bo){
+      var cls=(fg?fg+" ":"")+(bo?"bo ":"");
+      line+="<span"+(cls?" class='"+cls.trim()+"'":"")+">";open=true;curFg=fg;curBo=bo;
+    };
+    for(var x=0;x<row.length;x++){
+      var cell=row[x];
+      if(!cell){txt+=" ";continue;}
+      if(cell.fg!==curFg||cell.bo!==curBo){flush();openSpan(cell.fg,cell.bo);}
+      txt+=esc(cell.c);
+      if(txt.length>400){line+=txt;txt="";}
+    }
+    flush();
+    if(y===T.cy&&T.cx>=row.length&&T.cx<row.length+1){
+      line+="<span class='cur'>&nbsp;</span>";
+    }else if(y===T.cy&&row[T.cx]===undefined&&T.cx<row.length+1&&row.length===0){
+      line+="<span class='cur'>&nbsp;</span>";
+    }else if(y===T.cy&&row[T.cx]){
+      /* курсор внутри строки: подсветим ячейку постфактум — упрощённо */
+    }
+    html+="<div class='tr-line'>"+(line||" ")+"</div>";
+  }
+  var sc=$("#screen");
+  var stick=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-40;
+  sc.innerHTML=html;
+  if(stick)sc.scrollTop=sc.scrollHeight;
+  $("#tHint").textContent="курсор "+(T.cy+1)+":"+(T.cx+1)+" · Enter, стрелки, Ctrl+C — как в терминале";
+}
+
+/* ═══ соединения ═══ */
+var ws=null,wsWant=true;
+function chip(id,ok,text){var e=$(id);e.className="chip "+(ok?"on":"off");if(text!==undefined)e.innerHTML='<span class="dot"></span>'+text;}
+function connectWS(){
+  if(!wsWant)return;
+  var WSURL=(LP==="https:"?"wss":"ws")+"://"+HOST+"/term"+(TOKEN?"?token="+TOKEN:"");
+  try{ws=new WebSocket(WSURL);}catch(e){chip("#cWs",false,"терминал WS: мост не найден");setTimeout(connectWS,2500);return;}
+  ws.binaryType="arraybuffer";
+  ws.onopen=function(){chip("#cWs",true,"терминал WS");};
+  ws.onmessage=function(ev){
+    if(typeof ev.data==="string")feed(ev.data);
+    else{var dec=new TextDecoder();feed(dec.decode(new Uint8Array(ev.data)));}
+  };
+  ws.onclose=function(){chip("#cWs",false,"терминал WS: нет моста — node ship-kit-bridge.js");setTimeout(connectWS,2500);};
+  ws.onerror=function(){try{ws.close();}catch(e){}};
+}
+function send(s){if(ws&&ws.readyState===1){ws.send(s);}}
+$("#screen").addEventListener("keydown",function(e){
+  var seq=null;
+  if(e.ctrlKey&&!e.metaKey&&!e.altKey){
+    var k=e.key.toLowerCase();
+    if(k.length===1&&k>="a"&&k<="z")seq=String.fromCharCode(k.charCodeAt(0)-96);
+  }
+  if(!seq&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+    var map={Enter:"\r",Backspace:"\x7f",Tab:"\t",Escape:"\x1b",
+      ArrowUp:"\x1b[A",ArrowDown:"\x1b[B",ArrowRight:"\x1b[C",ArrowLeft:"\x1b[D",
+      Home:"\x1b[H",End:"\x1b[F",PageUp:"\x1b[5~",PageDown:"\x1b[6~",Delete:"\x1b[3~"};
+    seq=map[e.key];
+    if(!seq&&e.key.length===1)seq=e.key;
+  }
+  if(seq){e.preventDefault();send(seq);}
+});
+$("#screen").addEventListener("paste",function(e){
+  var t=(e.clipboardData||window.clipboardData).getData("text");
+  if(t){e.preventDefault();send(t);}
+});
+
+/* ═══ состояние: /state + SSE ═══ */
+var STATE=null,SEL=null;
+function refreshState(){
+  fetch(BASE+"/state"+(TOKEN?"?token="+TOKEN:""))
+    .then(function(r){if(!r.ok)throw 0;return r.json();})
+    .then(function(j){
+      chip("#cState",true,"/state");
+      STATE=j;renderState();
+    })
+    .catch(function(){chip("#cState",false,"/state: мост не найден");});
+}
+function connectSSE(){
+  var es;
+  try{es=new EventSource(BASE+"/events"+(TOKEN?"?token="+TOKEN:""));}catch(e){chip("#cSse",false,"SSE: нет");return;}
+  es.onopen=function(){chip("#cSse",true,"события SSE");};
+  es.onerror=function(){chip("#cSse",false,"события SSE: нет моста");};
+  es.onmessage=function(ev){
+    var o=null;try{o=JSON.parse(ev.data);}catch(e){return;}
+    if(o.t==="full"&&o.state){STATE=o.state;renderState();}
+    if(o.t==="delta"){
+      (o.events||[]).forEach(notify);
+      if(o.state){STATE=o.state;renderState();}
+      else refreshState();
+    }
+  };
+}
+function notify(e){
+  var f=$("#nfeed");
+  var ph=f.querySelector(".qempty");if(ph)ph.remove();
+  var d=document.createElement("div");
+  d.className="nrow n-"+(e.k||"info");
+  var lbl={ok:"✓",err:"✗",wait:"⏳",info:"·"}[e.k||"info"];
+  var run=e.run?"["+e.run+"] ":"";
+  d.innerHTML="<i>"+lbl+"</i><span class='tx'>"+run+esc(e.text||"")+"</span>";
+  f.insertBefore(d,f.firstChild);
+  while(f.children.length>12)f.removeChild(f.lastChild);
+}
+function renderState(){
+  if(!STATE){return;}
+  $("#hMode").textContent="· режим "+(STATE.mode||"?")+" · "+(STATE.workspace||"");
+  $("#tMode").textContent=STATE.mode||"—";
+  $("#tCmd").textContent="qwen (см. --cmd моста)";
+  $("#tRuns").textContent=STATE.runs?STATE.runs.length:0;
+  $("#hRuns").textContent=STATE.runs?STATE.runs.length:0;
+  var runs=STATE.runs||[];
+  if(!SEL||!runs.some(function(r){return r.key===SEL;}))SEL=runs.length?runs[0].key:null;
+  var rr=$("#runrow");
+  rr.innerHTML=runs.map(function(r){
+    return "<span class='rk"+(r.key===SEL?" on":"")+(r.archived?" arch":"")+"' data-k='"+r.key+"'>"+r.key+(r.archived?" · архив":"")+"</span>";
+  }).join("")||"<span class='qempty'>прогонов нет — «шип &lt;КЛЮЧ&gt;» в терминале создаст план</span>";
+  Array.prototype.forEach.call(rr.querySelectorAll(".rk"),function(el){
+    el.onclick=function(){SEL=el.getAttribute("data-k");renderState();};
+  });
+  var qall=[];
+  runs.forEach(function(r){(r.queue||[]).forEach(function(q){qall.push({run:r.key,q:q});});});
+  $("#hQ").textContent=qall.length;
+  $("#queue").innerHTML=qall.length?qall.map(function(x){
+    return "<div class='qitem'><div class='qh'>["+x.run+"] "+esc(x.q.slot)+" — "+esc(x.q.wait)+"</div>"+
+      "<div class='qs'>с "+esc(x.q.since||"—")+" · строка реестра «ждёт человека»</div>"+
+      "<div class='qb' data-run='"+x.run+"'>подставить «продолжи "+x.run+"»</div></div>";
+  }).join(""):"<div class='qempty'>открытых ожиданий нет</div>";
+  Array.prototype.forEach.call($("#queue").querySelectorAll(".qb"),function(b){
+    b.onclick=function(){
+      var run=b.getAttribute("data-run");
+      fetch(BASE+"/term/type"+(TOKEN?"?token="+TOKEN:""),{
+        method:"POST",headers:{"Content-Type":"text/plain"},
+        body:JSON.stringify({text:"продолжи "+run+" "})
+      }).then(function(){$("#screen").focus();toast("подставлено в терминал: продолжи "+run+" — Enter за тобой");})
+        .catch(function(){toast("мост не найден — фраза не подставлена");});
+    };
+  });
+  var r=runs.find(function(x){return x.key===SEL;});
+  if(!r){$("#regwrap").innerHTML="";$("#gates").innerHTML="";$("#jfeed").innerHTML="<span class='qempty'>нет выбранного прогона</span>";return;}
+  $("#regwrap").innerHTML="<table class='registry'><thead><tr><th>слот</th><th>статус</th><th>чего ждёт</th><th style='text-align:right'>п.</th></tr></thead><tbody>"+
+    (r.slots||[]).map(function(s){
+      var cls={"выполнен":"st-done","открыт":"st-open","ждёт человека":"st-wait"}[s.status]||"st-open";
+      return "<tr><td class='sl'>"+esc(s.slot)+"</td><td><span class='st "+cls+"'>"+esc(s.status)+"</span></td>"+
+        "<td class='wt'>"+esc(s.wait||"—")+"</td><td class='at'>"+esc(s.att||"—")+"</td></tr>";
+    }).join("")+"</tbody></table>";
+  $("#gates").innerHTML=(r.gates&&r.gates.length)
+    ?"токены в полёте: "+r.gates.map(function(g){return "<b>"+esc(g.file)+"</b> ("+esc(g.slot||"?")+")";}).join(" · ")
+    :"";
+  var tail=(r.journal||[]).slice(-8);
+  $("#jfeed").innerHTML=tail.length?tail.map(function(e){
+    var cls="j-i";
+    if(/FAILURE/.test(e.text))cls="j-e";
+    else if(/^квитанция/.test(e.text))cls="j-o";
+    else if(/^ждёт:/.test(e.text))cls="j-w";
+    else if(/закрыт|SUCCESS|PASS/.test(e.text))cls="j-o";
+    return "<div class='jrow "+cls+"'><span class='ts'>"+esc(e.ts)+"</span><span class='tx'>"+esc(e.text)+"</span></div>";
+  }).join(""):"<span class='qempty'>записей нет</span>";
+}
+
+/* ═══ кнопки ═══ */
+var editor="zed";
+Array.prototype.forEach.call(document.querySelectorAll(".ed"),function(el){
+  el.onclick=function(){
+    Array.prototype.forEach.call(document.querySelectorAll(".ed"),function(x){x.classList.remove("on")});
+    el.classList.add("on");editor=el.getAttribute("data-ed");
+  };
+});
+function post(path,body){
+  return fetch(BASE+path+(TOKEN?"?token="+TOKEN:""),{
+    method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify(body)
+  }).then(function(r){return r.json();});
+}
+$("#btnIde").onclick=function(){
+  post("/open/ide",{editor:editor,path:STATE&&STATE.workspace})
+    .then(function(j){toast(j.ok?("мост: "+(j.dry?"dry-run: ":"")+"редактор "+editor):("ошибка: "+(j.error||"")),(j.cmd||""));})
+    .catch(function(){toast("мост не найден (127.0.0.1:7788)");});
+};
+$("#btnTerm").onclick=function(){
+  post("/open/terminal",{path:STATE&&STATE.workspace})
+    .then(function(j){toast(j.ok?"мост: терминал открыт":"ошибка",(j.cmd||""));})
+    .catch(function(){toast("мост не найден (127.0.0.1:7788)");});
+};
+$("#btnRestart").onclick=function(){
+  post("/term/restart",{}).then(function(j){toast("сессия терминала перезапущена · режим "+(j.mode||"?"));feed("\x1b[H\x1b[2J[мост: перезапуск сессии]\r\n");})
+    .catch(function(){toast("мост не найден");});
+};
+var toastT=null;
+function toast(title,cmd){
+  var old=document.querySelector(".toast");if(old)old.remove();
+  var t=document.createElement("div");
+  t.className="toast";
+  t.innerHTML="<b>"+title+"</b>"+(cmd?'<span class="t-cmd" style="display:block;margin-top:6px;font:11.5px var(--mono);color:#8fa2bc;word-break:break-all">'+esc(cmd)+"</span>":"");
+  document.body.appendChild(t);
+  if(toastT)clearTimeout(toastT);
+  toastT=setTimeout(function(){t.remove()},5500);
+}
+
+/* ═══ старт ═══ */
+feed("подключение к мосту "+BASE+" …\r\n");
+connectWS();
+refreshState();
+setInterval(refreshState,4000);
+connectSSE();
+$("#screen").focus();
+
+window.__term={feed:feed,snapshot:function(){return {rows:T.rows.length,cy:T.cy,cx:T.cx,cell:function(y,x){var c=(T.rows[y]||[])[x];return c?{c:c.c,fg:c.fg,bo:c.bo}:null;}};}};
+})();
+</script>
+</body>
+</html>

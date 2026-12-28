@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ship-kit · терминал и файлы</title>
+<style>
+  :root{
+    --bg:#0a0e16; --panel:#101724; --panel2:#0c121d; --panel3:#141d2d;
+    --line:#1d2939; --line2:#2b3b55;
+    --ink:#e9eff7; --muted:#93a3ba; --dim:#64768f;
+    --task:#5b9bff; --pr:#f2a54a; --ci:#ab94ff; --diag:#f87a72; --core:#41d692; --mutc:#8296ad;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  }
+  html{color-scheme:dark;scroll-behavior:smooth}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--sans)}
+  body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;
+    background:
+      radial-gradient(900px 480px at 12% -6%,rgba(65,214,146,.12),transparent 62%),
+      radial-gradient(820px 560px at 108% 12%,rgba(91,155,255,.10),transparent 62%),
+      radial-gradient(760px 480px at 50% 112%,rgba(171,148,255,.07),transparent 62%);}
+  body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background-image:linear-gradient(rgba(147,163,186,.045) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(147,163,186,.045) 1px,transparent 1px);
+    background-size:38px 38px;
+    -webkit-mask-image:radial-gradient(1200px 700px at 50% 0,#000 30%,transparent 90%);
+            mask-image:radial-gradient(1200px 700px at 50% 0,#000 30%,transparent 90%);}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 22px}
+  .mono{font-family:var(--mono)}
+  a{color:var(--task);text-decoration:none}
+  a:hover{text-decoration:underline}
+  ::selection{background:rgba(91,155,255,.35)}
+
+  nav.chips{position:sticky;top:0;z-index:60;background:rgba(10,14,22,.85);
+    -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  nav.chips .wrap{display:flex;gap:8px;padding:10px 22px;overflow-x:auto;scrollbar-width:none}
+  nav.chips .wrap::-webkit-scrollbar{display:none}
+  .chip{flex:0 0 auto;font-size:12.5px;color:var(--muted);border:1px solid var(--line);
+    background:rgba(20,29,45,.7);border-radius:999px;padding:5px 13px;white-space:nowrap;transition:.15s}
+  .chip:hover{color:var(--ink);border-color:var(--line2);text-decoration:none}
+  .chip.act{color:#fff;border-color:rgba(91,155,255,.55);background:rgba(91,155,255,.16)}
+  .chip .lk{color:var(--task);font-family:var(--mono);font-size:11.5px;margin-right:2px}
+
+  header.hero{padding:64px 0 30px}
+  .kicker{font:600 12px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--core)}
+  h1{margin:14px 0 0;font-size:clamp(30px,4.6vw,50px);line-height:1.12;font-weight:750;letter-spacing:-.028em;
+    background:linear-gradient(180deg,#fff 25%,#aebfd8);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .hero .sub{color:var(--muted);margin:16px 0 0;max-width:78ch;font-size:16px}
+  .badges{margin-top:18px;display:flex;flex-wrap:wrap;gap:8px}
+  .badge{font:12.5px var(--mono);color:var(--muted);border:1px solid var(--line);
+    background:linear-gradient(180deg,var(--panel3),var(--panel2));border-radius:999px;padding:4px 12px}
+  .badge b{color:#f2c94c;font-weight:600}
+  a.badge:hover{color:var(--ink);border-color:var(--line2);text-decoration:none}
+  .typeline{margin-top:22px;font:15px var(--mono);color:var(--ink);display:flex;align-items:center;gap:9px}
+  .typeline .pr{color:var(--core);font-weight:700}
+  .caret{width:9px;height:19px;background:var(--core);display:inline-block;animation:blink 1.05s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+  .stats{margin-top:26px;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+  .stat{border:1px solid var(--line);border-radius:13px;padding:14px 16px;
+    background:linear-gradient(180deg,var(--panel3),var(--panel2))}
+  .stat b{display:block;font:700 22px/1.15 var(--mono);letter-spacing:-.02em}
+  .stat span{display:block;margin-top:5px;color:var(--dim);font-size:12.5px}
+  .s-core b{color:var(--core)}.s-task b{color:var(--task)}.s-ci b{color:var(--ci)}.s-pr b{color:var(--pr)}
+
+  main section{margin-top:74px;scroll-margin-top:64px}
+  .sec-head .kicker{color:var(--sec,var(--task))}
+  .sec-head h2{margin:10px 0 0;font-size:clamp(22px,3vw,30px);letter-spacing:-.02em;font-weight:700}
+  .sec-head .lead{color:var(--muted);margin:10px 0 22px;max-width:82ch}
+  .card{border:1px solid var(--line);border-radius:14px;padding:18px 20px;
+    background:linear-gradient(180deg,var(--panel3),var(--panel2))}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(330px,1fr))}
+  .g4{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+  h3{font-size:15.5px;margin:0 0 10px;font-weight:650}
+  ul.tight{margin:8px 0;padding-left:19px}
+  ul.tight li{margin:5px 0}
+  code{font:13px/1.5 var(--mono);background:rgba(147,163,186,.12);border:1px solid rgba(147,163,186,.14);
+    border-radius:6px;padding:1px 6px;white-space:nowrap;color:#cfe0f5}
+  pre{background:#080c13;border:1px solid var(--line);border-radius:11px;padding:14px 16px;overflow-x:auto;
+    font:12.5px/1.6 var(--mono);color:#c9d6e8;margin:10px 0}
+  pre .c{color:#5b6b84} pre .g{color:#41d692} pre .y{color:#f2c94c} pre .r{color:#f87a72} pre .b{color:#5b9bff}
+  .pill{display:inline-block;border-radius:6px;padding:1px 8px;font:600 12px var(--mono);color:#0a0e16;vertical-align:middle}
+  .p-task{background:var(--task)}.p-pr{background:var(--pr)}.p-ci{background:var(--ci)}
+  .p-diag{background:var(--diag)}.p-core{background:var(--core)}.p-mut{background:var(--mutc);color:#0a0e16}
+  .flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:9px;margin:12px 0}
+  .fbox{flex:1 1 150px;min-width:140px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+    font-size:13px;background:linear-gradient(180deg,var(--panel3),var(--panel2))}
+  .fbox b{display:block;font:600 12.5px var(--mono);margin-bottom:4px}
+  .fbox small{color:var(--dim);font-size:11.5px;display:block;margin-top:3px;line-height:1.45}
+  .arrow{align-self:center;color:var(--dim);flex:0 0 auto}
+  .fbox.hl-core{border-color:rgba(65,214,146,.5);background:linear-gradient(180deg,rgba(65,214,146,.09),transparent)}
+  .fbox.hl-task{border-color:rgba(91,155,255,.5);background:linear-gradient(180deg,rgba(91,155,255,.09),transparent)}
+  .fbox.hl-pr{border-color:rgba(242,165,74,.5);background:linear-gradient(180deg,rgba(242,165,74,.09),transparent)}
+  table.dt{width:100%;border-collapse:collapse;font-size:13px;margin-top:4px;
+    border:1px solid var(--line);border-radius:11px;overflow:hidden}
+  .dt th{background:rgba(20,29,45,.85);font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.08em;
+    color:var(--dim);text-align:left;padding:8px 11px;border-bottom:1px solid var(--line)}
+  .dt td{padding:8px 11px;border-bottom:1px solid rgba(29,41,57,.6);vertical-align:top}
+  .dt tr:last-child td{border-bottom:none}
+  .dt td:first-child{font-family:var(--mono);font-size:12px;color:#cfe0f5;white-space:nowrap}
+  .dt code{white-space:normal;word-break:break-word}
+
+  /* ── демо ── */
+  .console{border:1px solid var(--line);border-radius:16px;overflow:hidden;
+    background:linear-gradient(180deg,#111a2b,#0d1421);box-shadow:0 30px 80px -40px rgba(0,0,0,.8)}
+  .con-head{padding:15px 20px;border-bottom:1px solid var(--line);
+    display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+  .con-title{font:650 15px var(--sans)}
+  .con-title .mono{color:var(--dim);font-size:12px;display:block;margin-top:3px}
+  .con-ctrl{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+  .btn{font:650 13.5px var(--sans);border-radius:10px;padding:9px 16px;cursor:pointer;border:1px solid transparent;
+    transition:.15s;color:#fff}
+  .btn:active{transform:translateY(1px)}
+  .btn-go{background:linear-gradient(180deg,#3fd490,#22a56c);box-shadow:0 8px 22px -10px rgba(65,214,146,.7)}
+  .btn-go:hover{filter:brightness(1.1)}
+  .btn-go:disabled{opacity:.45;cursor:default;filter:none}
+  .btn-yes{background:linear-gradient(180deg,#3fd490,#22a56c);box-shadow:0 8px 22px -10px rgba(65,214,146,.7)}
+  .btn-ghost{background:transparent;border-color:var(--line2);color:var(--muted)}
+  .btn-ghost:hover{color:var(--ink);border-color:#3d5273}
+  .mm{font:600 12px var(--mono);border:1px solid var(--line);border-radius:999px;padding:4px 11px;color:var(--muted)}
+  .mm2{font:600 11px var(--mono);border:1px solid rgba(65,214,146,.35);border-radius:999px;
+    padding:3px 10px;color:#5fe3a6;background:rgba(65,214,146,.06)}
+  .demo-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:0}
+  .pan{border-right:1px solid var(--line);min-width:0}
+  .pan:last-child{border-right:none}
+  .pan-h{display:flex;align-items:center;gap:8px;padding:11px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .tdots{display:flex;gap:6px}
+  .tdots span{width:10px;height:10px;border-radius:50%;background:#2c3b53}
+  .tdots span:nth-child(1){background:#c0504a}.tdots span:nth-child(2){background:#c79a3e}.tdots span:nth-child(3){background:#3f9e67}
+  .pan-h .pt{font:11.5px var(--mono);color:var(--dim)}
+  .pan-h .pt b{color:#8fa2bc;font-weight:600}
+
+  /* терминал */
+  .term{height:440px;overflow-y:auto;padding:13px 16px;font:12.5px/1.62 var(--mono);background:#070b12}
+  .tl{animation:jin .22s ease;white-space:pre-wrap;word-break:break-word}
+  @keyframes jin{from{opacity:0;transform:translateY(3px)}}
+  .t-p{color:#8fe6b8}
+  .t-p .pr{color:var(--core);font-weight:700}
+  .t-a{color:#a9bede}
+  .t-a b{color:#cfe0f5}
+  .t-ok{color:#5fe3a6}
+  .t-err{color:#ff9d94}
+  .t-err b{color:#ffb9b2}
+  .t-dim{color:#4a5a72}
+  .t-wait{color:#f2c94c}
+  .t-lbl{color:#6b7f9b}
+  .topt{margin:7px 0 2px;border-left:2px solid var(--pr);padding:5px 0 5px 11px}
+  .topt .q{color:#ffd9a3;font-weight:600}
+  .topt .oi{color:#cfe0f5}
+  .topt .oi .n{color:var(--pr);font-weight:700}
+  .topt .sel{color:#5fe3a6}
+  .tbtns{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+  .tbtn{cursor:pointer;font:600 12px var(--mono);color:#ffd9a3;border:1px solid rgba(242,165,74,.45);
+    border-radius:8px;padding:5px 12px;background:rgba(242,165,74,.08);transition:.15s}
+  .tbtn:hover{background:rgba(242,165,74,.2)}
+  .t-cursor{display:inline-block;width:8px;height:14px;background:#8fe6b8;vertical-align:-2px;
+    animation:blink 1.05s steps(1) infinite}
+
+  /* файлы */
+  .files{height:440px;overflow-y:auto;padding:13px 16px;background:#080c12}
+  .fpath{font:600 10.5px var(--mono);color:#64768f;text-transform:uppercase;letter-spacing:.08em;margin:2px 0 8px}
+  .ftree{font:12px/1.7 var(--mono);color:#8fa2bc;margin:0 0 10px}
+  .ftree .dir{color:#c3b2ff}
+  .ftree .tok{color:#ffd9a3}
+  .ftree .tok.gone{color:#5b6b84;text-decoration:line-through}
+  .ftree .dead{color:#5b6b84}
+  .planfile{font:11.5px/1.62 var(--mono);white-space:pre-wrap;word-break:break-word;
+    background:#070b12;border:1px solid var(--line);border-radius:9px;padding:11px 13px;color:#b7c7db}
+  .planfile .s1{color:#ffd9a3;font-weight:600}
+  .planfile .s2{color:#c3b2ff;font-weight:600}
+  .planfile .rw{color:#f2c94c}
+  .planfile .rq{color:#5fe3a6}
+  .planfile .rl{color:#8fa2bc}
+
+  /* парсер-панели */
+  .pstate{border-top:1px solid var(--line);padding:14px 18px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .parsed{border-top:1px solid var(--line);padding:0 18px 16px}
+  .pgrid{display:grid;grid-template-columns:1.1fr .9fr 1fr;gap:14px;margin-top:14px}
+  .pcol h4{margin:0 0 8px;font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
+  table.registry{width:100%;border-collapse:collapse;font-size:12px}
+  .registry th{font:600 10px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--dim);
+    text-align:left;padding:5px 8px;border-bottom:1px solid var(--line)}
+  .registry td{padding:5px 8px;border-bottom:1px solid rgba(29,41,57,.55);vertical-align:middle}
+  .registry tr:last-child td{border-bottom:none}
+  .registry .sl{font:600 11.5px var(--mono);color:#cfe0f5;white-space:nowrap}
+  .registry .wt{color:var(--muted);font-size:11px}
+  .registry .at{color:var(--dim);font:11px var(--mono);text-align:right;white-space:nowrap}
+  .st{display:inline-flex;align-items:center;gap:5px;border-radius:6px;padding:1px 7px;font:600 10.5px var(--mono);
+    border:1px solid transparent;white-space:nowrap}
+  .st::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+  .st-open{color:#85b3ff;background:rgba(91,155,255,.1);border-color:rgba(91,155,255,.3)}
+  .st-wait{color:#f2c94c;background:rgba(242,201,76,.1);border-color:rgba(242,201,76,.3)}
+  .st-done{color:#5fe3a6;background:rgba(65,214,146,.1);border-color:rgba(65,214,146,.3)}
+  .qempty{font:12px var(--mono);color:#4a5a72;padding:10px 0}
+  .qitem{border:1px solid rgba(242,201,76,.35);border-radius:9px;padding:8px 11px;margin-bottom:8px;
+    background:linear-gradient(180deg,rgba(242,201,76,.07),transparent)}
+  .qitem .qh{font:600 12px var(--mono);color:#ffd9a3}
+  .qitem .qs{font:11px var(--mono);color:var(--dim);margin-top:3px}
+  .jfeed{font:11.5px/1.66 var(--mono);max-height:196px;overflow-y:auto;background:#070b12;
+    border:1px solid var(--line);border-radius:9px;padding:9px 11px}
+  .jrow{display:flex;gap:8px}
+  .jrow .ts{color:#43536b;flex:0 0 auto;font-size:10px;padding-top:1px}
+  .jrow .tx{min-width:0;word-break:break-word}
+  .j-i .tx{color:#a9bede}.j-o .tx{color:#5fe3a6}.j-e .tx{color:#ff9d94}.j-w .tx{color:#f2c94c}
+  .jrow .tx b{color:#cfe0f5}
+  .nfeed{font:11.5px/1.6 var(--mono);max-height:118px;overflow-y:auto}
+  .nrow{display:flex;gap:7px;margin:3px 0;animation:jin .22s ease}
+  .nrow i{font-style:normal;flex:0 0 auto;font-size:10px;border-radius:4px;padding:0 5px;color:#0a0e16;font-weight:700}
+  .n-ok i{background:#41d692}.n-err i{background:#f87a72}.n-wait i{background:#f2c94c}.n-info i{background:#8296ad}
+  .nrow .tx{color:#93a3ba;min-width:0}
+  .toast{position:fixed;right:22px;bottom:22px;z-index:100;max-width:430px;
+    border:1px solid rgba(65,214,146,.5);border-radius:12px;padding:13px 16px;
+    background:linear-gradient(180deg,#1a2334,#131b29);box-shadow:0 20px 60px -20px rgba(0,0,0,.8);
+    font-size:13px;color:#e9eff7;animation:jin .25s ease}
+  .toast b{color:#5fe3a6}
+  .toast .t-cmd{display:block;margin-top:7px;font:11.5px/1.55 var(--mono);color:#8fa2bc;word-break:break-all}
+  .note{color:var(--muted);font-size:13px;margin-top:12px}
+  .note b{color:var(--ink)}
+  .hidden{display:none}
+
+  footer{margin-top:74px;color:var(--dim);font-size:12.5px;border-top:1px solid var(--line);
+    padding:20px 0 44px;line-height:1.7}
+  footer code{font-size:11.5px}
+
+  @media (max-width:960px){
+    .demo-grid{grid-template-columns:1fr}
+    .pan{border-right:none;border-bottom:1px solid var(--line)}
+    .pan:last-child{border-bottom:none}
+    .pgrid{grid-template-columns:1fr}
+    .term{height:360px}.files{height:300px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto}
+  }
+</style>
+</head>
+<body>
+
+<nav class="chips">
+  <div class="wrap">
+    <a class="chip" href="#top"><span class="lk">❯</span>ship-kit</a>
+    <a class="chip" href="#arch">Архитектура</a>
+    <a class="chip" href="#demo">Демо</a>
+    <a class="chip" href="#parser">Контракт парсера</a>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <div class="kicker">вариант без acp — корпоративный qwen code cli</div>
+    <h1>ship-kit · терминал и файлы</h1>
+    <p class="sub">На корпоративном CLI нет ни ACP, ни подкоманды <code>qwen serve</code> — и не надо: терминал живёт прямо в веб-юае (xterm.js ⇄ мост ⇄ PTY/tmux ⇄ обычный <code>qwen</code> TUI), а статус и уведомления по задачам мост получает детерминированно — парсингом план-файлов ship-kit. Агента не спрашиваем вообще: он и так пишет реестр, журнал и строки ожидания в файлы — это и есть API.</p>
+    <div class="badges">
+      <span class="badge">без ACP · без serve · <b>qwen TUI</b></span>
+      <span class="badge">план-файл = API · <b>run-state 5.10</b></span>
+      <span class="badge">формат плана: 5.12.0 (worktree) · 5.13–5.15 не меняли</span>
+      <a class="badge" href="ship-kit-bridge.html">← мост с serve/ACP (когда дадут)</a>
+      <a class="badge" href="ship-kit-console.html">← консоль конвейера</a>
+      <a class="badge" href="ship-kit-runs.html">← параллельные прогоны</a>
+    </div>
+    <div class="typeline"><span class="pr">❯</span><span id="typed"></span><span class="caret"></span></div>
+    <div class="stats">
+      <div class="stat s-core"><b>0</b><span>зависимостей от ACP/serve — только TUI и файлы</span></div>
+      <div class="stat s-task"><b>2</b><span>канала: терминал (WS) + файловый watcher</span></div>
+      <div class="stat s-ci"><b>4</b><span>источника: plan.md · gates/ · issues.md · archive/</span></div>
+      <div class="stat s-pr"><b>1</b><span>правило уведомлений: только дельты файлов</span></div>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+<!-- ═══ АРХИТЕКТУРА ═══ -->
+<section id="arch">
+  <div class="sec-head" style="--sec:var(--core)">
+    <div class="kicker">01 · архитектура без acp</div>
+    <h2>Терминал — интерактив, файлы — статус</h2>
+    <p class="lead">Две независимые линии. Интерактивная: человек печатает в терминал, встроенный в страницу, — TUI сам умеет закрытые опции, 🔒-гейты и вопросы правил, ничего переизобретать не надо. Детерминированная: мост следит за файлами прогона и парсит их в состояние — уведомления и панели не зависят от протоколов агента. Обе линии переживут смену CLI, модели и версии.</p>
+  </div>
+  <div class="card">
+    <h3>Схема</h3>
+    <div class="flow">
+      <div class="fbox hl-task"><b>браузер · страница ship-kit</b>панели: реестр · очередь · журнал<small>плюс кнопки IDE/терминал и «подставить фразу»</small></div>
+      <div class="arrow">←</div>
+      <div class="fbox hl-core"><b>мост · 127.0.0.1:7788</b>watcher + парсер план-файлов<small>fs.watch / mtime-поллинг → дельты → WS-push</small></div>
+      <div class="arrow">←</div>
+      <div class="fbox hl-pr"><b>.qwen/tmp/ship-kit/&lt;КЛЮЧ&gt;/</b>plan.md · gates/*.json · issues.md<small>пишет сам ship-kit — конвейер не меняется</small></div>
+    </div>
+    <div class="flow">
+      <div class="fbox hl-task"><b>xterm.js в странице</b>терминал, ввод печатает человек<small>закрытые опции кликабельны из UI — цифра подставляется, Enter его</small></div>
+      <div class="arrow">⇄</div>
+      <div class="fbox hl-core"><b>мост · WS /term</b>двунаправленный поток байтов<small>вживую — xterm.js; на этой странице — имитация</small></div>
+      <div class="arrow">⇄</div>
+      <div class="fbox hl-pr"><b>PTY / tmux → qwen</b>spawn корпоративного CLI<small>tmux: сессия живёт при рестарте моста и перезагрузке страницы</small></div>
+    </div>
+  </div>
+  <div class="grid g4" style="margin-top:14px">
+    <div class="card">
+      <h3><span class="pill p-core">терминал</span> xterm.js ⇄ WS ⇄ PTY</h3>
+      <ul class="tight">
+        <li>мост спавнит <code>qwen</code> через <code>node-pty</code> — TUI рендерится в странице как есть</li>
+        <li>альтернатива — <code>tmux new -A -s ship-kit</code>: переживает рестарт моста, вкладки-наблюдатели, detach/attach</li>
+        <li>гейты остаются гейтами: «да» печатает человек; страница может подставить фразу — Enter всегда его</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3><span class="pill p-task">статус</span> Парсер план-файлов</h3>
+      <ul class="tight">
+        <li>реестр слотов — таблица в plan.md: канонические статусы <code>выполнен · открыт · ждёт человека</code></li>
+        <li>журнал — строки <code>ГГГГ-ММ-ДД ЧЧ:ММ · событие</code>; «ждёт: …» и «квитанция» — канонические маркеры</li>
+        <li>формат нормирован самим ship-kit (run-state 5.10) — парсер детерминирован, без LLM</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3><span class="pill p-pr">уведомления</span> Только дельты</h3>
+      <ul class="tight">
+        <li>тост/бейдж — только при изменении канонических полей: статус слота, «чего ждёт», набор токенов</li>
+        <li>свободный текст журнала показывается как текст — не интерпретируется</li>
+        <li>«что ждёт тебя» = строки реестра «ждёт человека» — время из последней «ждёт:»-строки журнала</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3><span class="pill p-ci">масштаб</span> Много прогонов</h3>
+      <ul class="tight">
+        <li>мост сканирует весь каталог прогонов — панель «что ждёт тебя» собирается по всем ключам</li>
+        <li>gates/*.json: наличие файла = токен в полёте; исчез — гейт исполнен и погашен</li>
+        <li>archive/&lt;КЛЮЧ&gt;/ — прогон закрыт; issues.md — эскалации</li>
+      </ul>
+    </div>
+  </div>
+  <p class="note">Вариант с serve/ACP (страница <a href="ship-kit-bridge.html">моста</a>) остаётся для окружений, где они есть — там же останется dual-mode <code>--json-file/--input-file</code> (если эти флаги есть в сборке; на корпоративном CLI не проверено). Этот контур не конкурирует, а закрывает корпоративный случай (qwen-corp: без ACP, без serve, python3 запрещён shell-политикой — мост целиком на node, python не нужен): <b>минимальные требования — обычный CLI и локальные файлы</b>.</p>
+</section>
+
+<!-- ═══ ДЕМО ═══ -->
+<section id="demo">
+  <div class="sec-head" style="--sec:var(--pr)">
+    <div class="kicker">02 · живой макет</div>
+    <h2>Терминал печатает — парсер пересобирает</h2>
+    <p class="lead">Слева — имитация терминала (вживую здесь xterm.js с настоящим qwen), справа — «файлы», которые читает мост. Ниже — детерминированное состояние: панели пересобираются <b>реальным парсером этой страницы</b> из текста plan.md при каждом изменении; уведомления — диффы между парсами. Один интерактивный гейт — остальное демо доводит само.</p>
+  </div>
+  <div class="console">
+    <div class="con-head">
+      <div class="con-title">панель «терминал + файлы»
+        <span class="mono">qwen TUI · корпоративный CLI · workspace share · demo</span>
+      </div>
+      <div class="con-ctrl">
+        <span class="mm" id="mSt">статус: ожидание</span>
+        <button class="btn btn-go" id="btnRun">▶ запустить прогон</button>
+        <button class="btn btn-ghost" id="btnRst">⟲ сброс</button>
+      </div>
+    </div>
+    <div class="demo-grid">
+      <div class="pan">
+        <div class="pan-h"><div class="tdots"><span></span><span></span><span></span></div><span class="pt">терминал · <b>xterm.js ⇄ WS ⇄ PTY ⇄ qwen</b> (имитация)</span></div>
+        <div class="term" id="term"><div class="tl t-dim">терминал пуст · нажми «запустить прогон»</div></div>
+      </div>
+      <div class="pan">
+        <div class="pan-h"><div class="tdots"><span></span><span></span><span></span></div><span class="pt">мост читает · <b>.qwen/tmp/ship-kit/PRJ-42/</b></span></div>
+        <div class="files" id="files">
+          <div class="fpath">дерево прогона</div>
+          <div class="ftree" id="ftree">.qwen/tmp/ship-kit/PRJ-42/<br>&nbsp;&nbsp;(пусто — прогон не создан)</div>
+          <div class="fpath">plan.md — сырой текст (источник парсера)</div>
+          <div class="planfile" id="planfile">(файла нет)</div>
+        </div>
+      </div>
+    </div>
+    <div class="pstate">
+      <span class="mm2" id="pStat">парсер: файлов нет</span>
+      <span class="mm" id="pQ">очередь «что ждёт тебя»: —</span>
+      <span class="mm" id="pT">токены в полёте: —</span>
+      <span class="note" style="margin:0">каждое изменение файла → перечитка → парсинг → дифф → уведомления</span>
+    </div>
+    <div class="parsed">
+      <div class="pgrid">
+        <div class="pcol">
+          <h4>реестр слотов — из §Реестр plan.md</h4>
+          <table class="registry">
+            <thead><tr><th>слот</th><th>статус</th><th>чего ждёт</th><th style="text-align:right">п.</th></tr></thead>
+            <tbody id="regBody"></tbody>
+          </table>
+        </div>
+        <div class="pcol">
+          <h4>очередь «что ждёт тебя»</h4>
+          <div id="queue" class="qempty">открытых ожиданий нет</div>
+          <h4 style="margin-top:14px">уведомления (дельты парса)</h4>
+          <div class="nfeed" id="nfeed"><span class="qempty">пока тихо</span></div>
+        </div>
+        <div class="pcol">
+          <h4>журнал — хвост §Журнал</h4>
+          <div class="jfeed" id="jfeed"><span class="qempty">записей нет</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ КОНТРАКТ ═══ -->
+<section id="parser">
+  <div class="sec-head" style="--sec:var(--ci)">
+    <div class="kicker">03 · контракт парсера и моста</div>
+    <h2>Что берём из файлов — и что обещает детерминизм</h2>
+    <p class="lead">Парсер верит файлу как снимку: статусы реестра — только канонические, журнальные маркеры — только перечисленные. Всё прочее отображается текстом и не порождает событий. Формат — канон ship-kit из <code>reference.md</code> (run-state 5.10, воркспейс 5.12.0).</p>
+  </div>
+  <table class="dt">
+    <thead><tr><th>источник</th><th>что берём</th><th>даёт</th></tr></thead>
+    <tbody>
+      <tr><td><code>plan.md</code> §Реестр слотов</td><td>строки таблицы: <code>слот · статус · чего ждёт · попытки</code>; статусы <code>выполнен · открыт · ждёт человека</code></td><td>реестр панели; очередь = строки «ждёт человека»; счётчики попыток и fix-циклов</td></tr>
+      <tr><td><code>plan.md</code> §Журнал</td><td>строки <code>ГГГГ-ММ-ДД ЧЧ:ММ · событие</code>; маркеры <code>ждёт:</code> · <code>квитанция</code> · <code>FAILURE</code> · <code>DoD:</code></td><td>лента событий, времена ожиданий, квитанции, падения, финалы</td></tr>
+      <tr><td><code>gates/&lt;имя&gt;.json</code></td><td>наличие файла; поля <code>class · run · slot · uses · ttl</code></td><td>«токен в полёте»; исчезновение = гейт исполнен и погашен</td></tr>
+      <tr><td><code>issues.md</code></td><td>непустой файл / новые записи</td><td>эскалации: fix-limit исчерпан, посторонние находки</td></tr>
+      <tr><td><code>archive/&lt;КЛЮЧ&gt;/</code></td><td>появление каталога</td><td>прогон закрыт и заархивирован</td></tr>
+    </tbody>
+  </table>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card">
+      <h3>Эндпоинты моста</h3>
+      <table class="dt">
+        <thead><tr><th>метод</th><th>путь</th><th>что делает</th></tr></thead>
+        <tbody>
+          <tr><td>WS</td><td><code>/term</code></td><td>двунаправленный поток терминала (xterm.js ⇄ PTY/tmux)</td></tr>
+          <tr><td>GET</td><td><code>/state</code></td><td>снимок: все прогоны — реестры, очереди, токены, журналы (из парсера)</td></tr>
+          <tr><td>WS</td><td><code>/events</code></td><td>пуш дельт: статус слота, ожидание, квитанция, токен, FAILURE</td></tr>
+          <tr><td>POST</td><td><code>/term/type</code></td><td>подставить строку в терминал (Enter не входит — человек жмёт сам)</td></tr>
+          <tr><td>POST</td><td><code>/open/ide · /open/terminal</code></td><td>как у моста с ACP — контракты общие</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h3>Запуск моста (один node-файл)</h3>
+      <pre><span class="c"># мост = терминальный прокси + watcher + парсер; ACP не нужен</span>
+node bridge.js \
+  --workspace <span class="y">&lt;ПРОЕКТ&gt;</span> \
+  --port <span class="g">7788</span> \
+  --tmux ship-kit          <span class="c"># tmux new -A -s ship-kit 'qwen'</span>
+<span class="c"># страница: http://127.0.0.1:7788/ (same-origin, без CORS)</span>
+<span class="c"># watcher: .qwen/tmp/ship-kit/**/plan.md + gates/ + issues.md</span></pre>
+      <ul class="tight">
+        <li>инварианты те же: loopback, токен, «авто-да» нет; «факты сильнее записи» остаётся правилом агента — парсер верит файлу как снимку и перечитывает целиком</li>
+        <li>qwen-corp: python3 запрещён shell-политикой — мост и парсер на node подходят как есть; tmux проверяется <code>command -v tmux</code> (нет — режим node-pty)</li>
+        <li>tmux-режим: сессия агента не умирает при рестарте моста; pty-режим проще — но терминал привязан к процессу моста</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer>
+  Источники: <code>skills/ship-kit/reference.md</code> (§План-файл прогона — формат реестра/журнала/строк ожидания, run-state 5.10) · <code>skills/ship-kit/task.md</code> (архив, issues.md, fix-limit) · <code>qwen --help</code> 0.32.0 (TUI работает без ACP) · прецедент демона и инвариантов — скилл qwen-telegram.<br>
+  Демо: терминал — имитация (вживую xterm.js ⇄ WS ⇄ PTY), парсер — настоящий код этой страницы (разбирает текст plan.md из макета). Формат плана: снимок 5.12.0 (worktree ee79a53); 5.13–5.15 формат не меняли. Сестринские страницы: <a href="ship-kit-bridge.html">мост с ACP</a> · <a href="ship-kit-console.html">консоль конвейера</a> · <a href="ship-kit-runs.html">параллельные прогоны</a>.
+</footer>
+
+</main>
+
+<script>
+(function(){
+"use strict";
+var $=function(s){return document.querySelector(s)};
+var reduced=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+var PHRASES=["шип PRJ-42","почему красная","продолжи PRJ-42","архивируй прогон PRJ-42"];
+var pi=0,ci=0,del=false;
+function typeLoop(){
+  var el=$("#typed"),p=PHRASES[pi];
+  ci+=del?-1:1;el.textContent=p.slice(0,ci);
+  var t=del?36:78;
+  if(!del&&ci===p.length){t=1700;del=true;}
+  else if(del&&ci===0){del=false;pi=(pi+1)%PHRASES.length;t=380;}
+  setTimeout(typeLoop,t);
+}
+if(!reduced){typeLoop();}else{$("#typed").textContent=PHRASES[0];}
+
+var spy=new IntersectionObserver(function(es){
+  es.forEach(function(e){
+    if(e.isIntersecting){
+      document.querySelectorAll("nav .chip").forEach(function(c){
+        c.classList.toggle("act",c.getAttribute("href")==="#"+e.target.id);
+      });
+    }
+  });
+},{rootMargin:"-38% 0px -55% 0px"});
+document.querySelectorAll("main section").forEach(function(s){spy.observe(s)});
+
+/* ═══ ПАРСЕР — настоящий, детерминированный ═══ */
+function parsePlan(text){
+  var slots=[],journal=[],lines=String(text).split("\n"),sec=null;
+  for(var i=0;i<lines.length;i++){
+    var ln=lines[i];
+    if(/^##\s*Реестр слотов/.test(ln)){sec="reg";continue;}
+    if(/^##\s*Журнал/.test(ln)){sec="log";continue;}
+    if(sec==="reg"){
+      if(ln.charAt(0)==="|"){
+        var cells=ln.split("|");
+        if(cells.length>=6){
+          var c1=cells[1].trim(),c2=cells[2].trim(),c3=cells[3].trim(),c4=cells[4].trim();
+          if(c1&&!/^-+$/.test(c1)&&c1!=="слот"){
+            slots.push({slot:c1,status:c2,wait:c3||"—",att:c4||"—"});
+          }
+        }
+      }
+    }else if(sec==="log"){
+      var m=ln.match(/^(\d{4}-\d\d-\d\d \d\d:\d\d) · (.+)$/);
+      if(m){journal.push({ts:m[1],text:m[2]});}
+    }
+  }
+  return {slots:slots,journal:journal};
+}
+function queueOf(p){
+  return p.slots.filter(function(s){return s.status==="ждёт человека";});
+}
+function lastWaitTs(p){
+  var ts="—";
+  for(var i=0;i<p.journal.length;i++){
+    if(/^ждёт:/.test(p.journal[i].text))ts=p.journal[i].ts;
+  }
+  return ts;
+}
+function slotKey(s){return s.slot+"|"+s.att}
+
+/* ═══ состояние макета: «файлы» прогона ═══ */
+var SIM={plan:"",gates:[],issues:false,archived:false};
+var lastParse=null,runId=0,abortP=null,fireAbort=null;
+function tick(ms){
+  return new Promise(function(res){
+    var t=setTimeout(function(){res(true)},ms);
+    if(abortP)abortP.then(function(){clearTimeout(t);res(false)});
+  });
+}
+function setSt(t,cls){var e=$("#mSt");e.textContent="статус: "+t;e.className="mm"+(cls?" mm-"+cls:"");}
+var mmCss=document.createElement("style");
+mmCss.textContent=".mm-wait{color:#f2c94c;border-color:rgba(242,201,76,.4)}.mm-run{color:#ab94ff;border-color:rgba(171,148,255,.4)}.mm-done{color:#41d692;border-color:rgba(65,214,146,.4)}";
+document.head.appendChild(mmCss);
+
+/* рендер дерева файлов + plan.md */
+var PLAN_HEAD="# план · PRJ-42 — стена уведомлений: карточки";
+function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;")}
+function renderFiles(){
+  var g=SIM.gates;
+  var tree=".qwen/tmp/ship-kit/PRJ-42/<br>"+
+    "&nbsp;&nbsp;plan.md"+(SIM.plan?"":" <span class='dead'>(создан)</span>")+"<br>"+
+    (g.length?"&nbsp;&nbsp;gates/<span class='tok'>"+g.join("</span><br>&nbsp;&nbsp;gates/<span class='tok'>")+"</span><br>":"")+
+    "&nbsp;&nbsp;issues.md"+(SIM.issues?"":" <span class='dead'>(пусто)</span>")+"<br>"+
+    (SIM.archived?"archive/PRJ-42/ <span class='tok'>— прогон закрыт</span><br>":"");
+  $("#ftree").innerHTML=tree;
+  if(!SIM.plan){$("#planfile").innerHTML="(<span class='rl'>файла ещё нет — прогон не создан</span>)";return;}
+  var html=esc(SIM.plan)
+    .replace(/^#.*$/m,function(s){return "<span class='s1'>"+s+"</span>"})
+    .replace(/^## Реестр слотов.*$/m,function(s){return "<span class='s2'>"+s+"</span>"})
+    .replace(/^## Журнал.*$/m,function(s){return "<span class='s2'>"+s+"</span>"})
+    .replace(/^.* · ждёт:.*$/m,function(s){return "<span class='rw'>"+s+"</span>"})
+    .replace(/^.* · квитанция.*$/m,function(s){return "<span class='rq'>"+s+"</span>"});
+  $("#planfile").innerHTML=html;
+  var pf=$("#planfile");
+  pf.scrollTop=pf.scrollHeight;
+}
+
+/* рендер панелей парсера */
+var STCLS={"выполнен":"st-done","открыт":"st-open","ждёт человека":"st-wait"};
+function renderParsed(p){
+  var rb=$("#regBody");
+  rb.innerHTML=p.slots.map(function(s){
+    return "<tr><td class='sl'>"+esc(s.slot)+"</td>"+
+      "<td><span class='st "+(STCLS[s.status]||"st-open")+"'>"+esc(s.status)+"</span></td>"+
+      "<td class='wt'>"+esc(s.wait)+"</td><td class='at'>"+esc(s.att)+"</td></tr>";
+  }).join("")||"<tr><td colspan='4' class='qempty'>строк реестра нет</td></tr>";
+  var q=queueOf(p);
+  $("#queue").innerHTML=q.length?q.map(function(s){
+    return "<div class='qitem'><div class='qh'>"+esc(s.slot)+" · "+esc(s.wait)+"</div>"+
+      "<div class='qs'>с "+esc(lastWaitTs(p))+" · из реестра: статус «ждёт человека»</div></div>";
+  }).join(""):"<div class='qempty'>открытых ожиданий нет</div>";
+  var tail=p.journal.slice(-9);
+  $("#jfeed").innerHTML=tail.length?tail.map(function(e){
+    var cls="j-i";
+    if(/FAILURE/.test(e.text))cls="j-e";
+    else if(/^квитанция/.test(e.text))cls="j-o";
+    else if(/^ждёт:/.test(e.text))cls="j-w";
+    else if(/закрыт|SUCCESS|PASS|DoD: met/.test(e.text))cls="j-o";
+    return "<div class='jrow "+cls+"'><span class='ts'>"+esc(e.ts)+"</span><span class='tx'>"+esc(e.text)+"</span></div>";
+  }).join(""):"<span class='qempty'>записей нет</span>";
+  $("#pQ").textContent="очередь «что ждёт тебя»: "+q.length;
+  $("#pT").textContent="токены в полёте: "+SIM.gates.length;
+}
+
+/* уведомления = диффы парса */
+function notify(kind,text){
+  var f=$("#nfeed");
+  var ph=f.querySelector(".qempty");if(ph)ph.remove();
+  var d=document.createElement("div");
+  d.className="nrow n-"+kind;
+  var lbl={ok:"✓",err:"✗",wait:"⏳",info:"·"}[kind];
+  d.innerHTML="<i>"+lbl+"</i><span class='tx'>"+text+"</span>";
+  f.insertBefore(d,f.firstChild);
+  while(f.children.length>9)f.removeChild(f.lastChild);
+  toast(text);
+}
+var toastT=null;
+function toast(text){
+  var old=document.querySelector(".toast");if(old)old.remove();
+  var t=document.createElement("div");
+  t.className="toast";
+  t.innerHTML="<b>"+text+"</b>";
+  document.body.appendChild(t);
+  if(toastT)clearTimeout(toastT);
+  toastT=setTimeout(function(){t.remove()},5200);
+}
+function notifyDiff(a,b){
+  if(!a)return;
+  var am={},i;
+  for(i=0;i<a.slots.length;i++)am[slotKey(a.slots[i])]=a.slots[i];
+  var bm={};
+  for(i=0;i<b.slots.length;i++)bm[slotKey(b.slots[i])]=b.slots[i];
+  for(i=0;i<b.slots.length;i++){
+    var s=b.slots[i],o=am[slotKey(s)];
+    if(!o){notify("info","дописан слот: "+esc(s.slot)+" ("+esc(s.att)+")");}
+    else if(o.status!==s.status){
+      if(s.status==="выполнен")notify("ok","слот закрыт: "+esc(s.slot));
+      else if(s.status==="ждёт человека")notify("wait","ждёт тебя: "+esc(s.slot)+" — "+esc(s.wait));
+      else if(o.status==="ждёт человека")notify("ok","ожидание погашено: "+esc(s.slot));
+      else notify("info",esc(s.slot)+": "+esc(o.status)+" → "+esc(s.status));
+    }
+  }
+  for(i=0;i<b.journal.length;i++){
+    var isNew=i>=a.journal.length,tx=b.journal[i].text;
+    if(!isNew)continue;
+    if(/^квитанция/.test(tx))notify("ok",esc(tx));
+    else if(/FAILURE/.test(tx))notify("err",esc(tx));
+    else if(/^ждёт:/.test(tx))notify("wait","строка ожидания: "+esc(tx));
+    else if(/^DoD: met/.test(tx))notify("ok","DoD: met — прогон закрыт");
+  }
+  for(i=0;i<b.gates.length;i++){
+    if(a.gates.indexOf(b.gates[i])<0)notify("info","токен в полёте: "+esc(b.gates[i]));
+  }
+  for(i=0;i<a.gates.length;i++){
+    if(b.gates.indexOf(a.gates[i])<0)notify("ok","токен погашен: "+esc(a.gates[i]));
+  }
+}
+
+/* пересборка: файлы → парсинг → панели + диффы */
+function reparse(){
+  var t0=performance.now();
+  var p=parsePlan(SIM.plan);
+  p.gates=SIM.gates.slice();
+  renderFiles();
+  renderParsed(p);
+  notifyDiff(lastParse,p);
+  lastParse=p;
+  var ms=(performance.now()-t0).toFixed(1);
+  $("#pStat").textContent="парсер: слотов "+p.slots.length+" · ожиданий "+queueOf(p).length+
+    " · строк журнала "+p.journal.length+" · пересборка "+ms+" мс";
+}
+
+/* ═══ терминал (имитация) ═══ */
+function tLine(cls,html){
+  var term=$("#term");
+  var ph=term.querySelector(".tl");
+  if(ph&&term.children.length===1&&ph.textContent.indexOf("пуст")>=0)term.innerHTML="";
+  var d=document.createElement("div");
+  d.className="tl "+cls;
+  d.innerHTML=html;
+  term.appendChild(d);
+  term.scrollTop=term.scrollHeight;
+  return d;
+}
+function tOpt(title,opts){
+  var d=tLine("topt",'<span class="q">? '+title+"</span><br>"+
+    opts.map(function(o,i){
+      return '<span class="oi">'+(i===0?"❯ ":"&nbsp;&nbsp;")+"<span class='n'>"+(i+1)+"</span> · "+o+"</span>";
+    }).join("<br>"));
+  var b=document.createElement("div");
+  b.className="tbtns";
+  b.innerHTML=opts.map(function(o,i){
+    return "<span class='tbtn' data-n='"+(i+1)+"'>"+(i+1)+" · "+o+"</span>";
+  }).join("");
+  d.appendChild(b);
+  return new Promise(function(res){
+    var clicked=false;
+    Array.prototype.forEach.call(b.querySelectorAll(".tbtn"),function(btn){
+      btn.onclick=function(){
+        if(clicked)return;clicked=true;
+        b.remove();
+        tLine("t-a","<span class='sel'>"+btn.getAttribute("data-n")+"</span> <span class='t-dim'>· выбор человека (клик = печать в терминал)</span>");
+        res(btn.getAttribute("data-n"));
+      };
+    });
+    abortP.then(function(){res(null)});
+  });
+}
+function tAuto(title,n){
+  var d=tLine("topt",'<span class="q">? '+title+"</span><br>"+
+    '<span class="oi">❯ <span class="n">'+n+"</span> · Да, подтверждаю</span><br>"+
+    '<span class="oi">&nbsp;&nbsp;<span class="n">'+(n==="1"?"2":"1")+"</span> · «не спрашивай»</span>"+
+    '<div class="t-dim">… демо: ввод автоматический, вживую — человек</div>');
+}
+
+/* ═══ сценарий ═══ */
+async function scenario(){
+  var my=++runId,fire;
+  abortP=new Promise(function(r){fire=r});fireAbort=fire;
+  resetUI();
+  var btn=$("#btnRun");btn.disabled=true;btn.textContent="прогон идёт…";
+  setSt("ход агента","run");
+
+  tLine("t-p","<span class='pr'>❯</span> <b>шип PRJ-42</b>");
+  if(!await tick(500))return;
+  tLine("t-a","агент: резолв — трекер: «PRJ-42 · стена уведомлений: карточки» (business)");
+  if(!await tick(400))return;
+  tLine("t-a","агент: план создан: .qwen/tmp/ship-kit/PRJ-42/plan.md · ветка feature/PRJ-42");
+  SIM.plan=PLAN_HEAD+"\n## Реестр слотов\n| слот | статус | чего ждёт | попытки |\n| task | открыт | — | — |\n## Журнал\n2026-12-28 14:02 · план создан · фазы комплекта: task → pr → ci";
+  reparse();
+  if(!await tick(600))return;
+  tLine("t-a","агент: контекст · спека: 2 сценария · TDD red→green ×3 · коммиты 3");
+  if(!await tick(600))return;
+  tLine("t-ok","агент: слот task закрыт → цепочка ведёт pr");
+  SIM.plan=PLAN_HEAD+"\n## Реестр слотов\n| слот | статус | чего ждёт | попытки |\n| task | выполнен | — | — |\n| pr | открыт | — | — |\n## Журнал\n2026-12-28 14:02 · план создан · фазы комплекта: task → pr → ci\n2026-12-28 14:04 · task: TDD red→green ×3 · коммиты 3 в feature/PRJ-42\n2026-12-28 14:04 · слот task закрыт → pr";
+  reparse();
+  if(!await tick(600))return;
+
+  setSt("ждёт подтверждения 🔒","wait");
+  var v=await tOpt("подтверждение 🔒 «пуш + PR» — канон: git push origin feature/PRJ-42 · create_pull(head=feature/PRJ-42, base=main)",
+    ["Да, подтверждаю","«не спрашивай»"]);
+  if(v===null)return;
+  if(v!=="1"){tLine("t-wait","агент: «не спрашивай» = отказ — гейт не пройден, прогон ждёт");
+    setSt("ждёт человека","wait");finishBtn();return;}
+  setSt("ход агента","run");
+  SIM.gates=["push-prj42.json"];
+  reparse();
+  if(!await tick(500))return;
+  tLine("t-a","агент: токен gates/push-prj42.json · хук сверил · PR #7 создан");
+  SIM.gates=[];
+  SIM.plan=PLAN_HEAD+"\n## Реестр слотов\n| слот | статус | чего ждёт | попытки |\n| task | выполнен | — | — |\n| pr | ждёт человека | мерж PR #7 | 1 |\n## Журнал\n2026-12-28 14:02 · план создан · фазы комплекта: task → pr → ci\n2026-12-28 14:04 · task: TDD red→green ×3 · коммиты 3 в feature/PRJ-42\n2026-12-28 14:04 · слот task закрыт → pr\n2026-12-28 14:05 · квитанция: push+PR — OK · PR #7 · run=PRJ-42\n2026-12-28 14:05 · ждёт: мерж PR #7 · https://gitea/repo/pulls/7";
+  reparse();
+  if(!await tick(400))return;
+  tLine("t-wait","агент: ждёт: мерж PR #7 · https://gitea/repo/pulls/7 (строка ожидания в журнале)");
+  setSt("ждёт человека: мерж PR #7","wait");
+  if(!await tick(2800))return;
+  tLine("t-ok","агент: PR #7: MERGED · слот pr закрыт");
+  SIM.plan=PLAN_HEAD+"\n## Реестр слотов\n| слот | статус | чего ждёт | попытки |\n| task | выполнен | — | — |\n| pr | выполнен | — | 1 |\n| ci(build) | открыт | — | ×1 |\n## Журнал\n2026-12-28 14:02 · план создан · фазы комплекта: task → pr → ci\n2026-12-28 14:04 · task: TDD red→green ×3 · коммиты 3 в feature/PRJ-42\n2026-12-28 14:04 · слот task закрыт → pr\n2026-12-28 14:05 · квитанция: push+PR — OK · PR #7 · run=PRJ-42\n2026-12-28 14:05 · ждёт: мерж PR #7 · https://gitea/repo/pulls/7\n2026-12-28 14:09 · PR #7: MERGED · слот pr закрыт";
+  reparse();
+  setSt("ход агента","run");
+  if(!await tick(500))return;
+
+  tAuto("подтверждение 🔒 «запуск джобы» — jenkins · run(job=build-ci)","1");
+  SIM.gates=["job-build-1.json"];reparse();
+  if(!await tick(700))return;
+  SIM.gates=[];
+  tLine("t-a","агент: build-ci #128 запущена · опрос статуса…");
+  if(!await tick(900))return;
+  tLine("t-err","агент: build-ci #128: <b>FAILURE</b> — шаг deploy-env (лог 400 строк, окно ci(build))");
+  SIM.plan=PLAN_HEAD+"\n## Реестр слотов\n| слот | статус | чего ждёт | попытки |\n| task | выполнен | — | — |\n| pr | выполнен | — | 1 |\n| ci(build) | открыт | — | ×1 |\n| diagnose | открыт | — | — |\n## Журнал\n2026-12-28 14:02 · план создан · фазы комплекта: task → pr → ci\n2026-12-28 14:04 · task: TDD red→green ×3 · коммиты 3 в feature/PRJ-42\n2026-12-28 14:04 · слот task закрыт → pr\n2026-12-28 14:05 · квитанция: push+PR — OK · PR #7 · run=PRJ-42\n2026-12-28 14:05 · ждёт: мерж PR #7 · https://gitea/repo/pulls/7\n2026-12-28 14:09 · PR #7: MERGED · слот pr закрыт\n2026-12-28 14:12 · build-ci #128: FAILURE — шаг deploy-env · дописан слот diagnose";
+  reparse();
+  if(!await tick(700))return;
+  tLine("t-a","агент: diagnose (read-only): категория env · fixable: yes · fixHint: нет WALL_API_TOKEN · CONFIDENCE: high");
+  if(!await tick(700))return;
+  tLine("t-a","агент: fix 1/2 (fix-limit): коммит «fix: WALL_API_TOKEN в deploy-профиль» · перезапуск — попытка ×2");
+  SIM.plan=PLAN_HEAD+"\n## Реестр слотов\n| слот | статус | чего ждёт | попытки |\n| task | выполнен | — | — |\n| pr | выполнен | — | 1 |\n| ci(build) | открыт | — | ×2 |\n| diagnose | выполнен | — | — |\n| fix | выполнен | — | — |\n## Журнал\n2026-12-28 14:02 · план создан · фазы комплекта: task → pr → ci\n2026-12-28 14:04 · task: TDD red→green ×3 · коммиты 3 в feature/PRJ-42\n2026-12-28 14:04 · слот task закрыт → pr\n2026-12-28 14:05 · квитанция: push+PR — OK · PR #7 · run=PRJ-42\n2026-12-28 14:05 · ждёт: мерж PR #7 · https://gitea/repo/pulls/7\n2026-12-28 14:09 · PR #7: MERGED · слот pr закрыт\n2026-12-28 14:12 · build-ci #128: FAILURE — шаг deploy-env · дописан слот diagnose\n2026-12-28 14:14 · diagnose: категория env · fixHint: WALL_API_TOKEN · HANDOFF: fix\n2026-12-28 14:16 · fix 1/2 (fix-limit): коммит в feature/PRJ-42 · перезапуск ×2";
+  reparse();
+  if(!await tick(600))return;
+
+  tAuto("подтверждение 🔒 «перезапуск джобы» — свежая сверка: RUNNING-джобы нет","1");
+  SIM.gates=["job-build-2.json"];reparse();
+  if(!await tick(700))return;
+  SIM.gates=[];
+  tLine("t-a","агент: build-ci #129 запущена · опрос…");
+  if(!await tick(1000))return;
+  tLine("t-ok","агент: build-ci #129: SUCCESS");
+  SIM.plan=PLAN_HEAD+"\n## Реестр слотов\n| слот | статус | чего ждёт | попытки |\n| task | выполнен | — | — |\n| pr | выполнен | — | 1 |\n| ci(build) | выполнен | — | ×2 |\n| diagnose | выполнен | — | — |\n| fix | выполнен | — | — |\n| ci(deploy) | открыт | — | — |\n## Журнал\n2026-12-28 14:02 · план создан · фазы комплекта: task → pr → ci\n2026-12-28 14:04 · task: TDD red→green ×3 · коммиты 3 в feature/PRJ-42\n2026-12-28 14:04 · слот task закрыт → pr\n2026-12-28 14:05 · квитанция: push+PR — OK · PR #7 · run=PRJ-42\n2026-12-28 14:05 · ждёт: мерж PR #7 · https://gitea/repo/pulls/7\n2026-12-28 14:09 · PR #7: MERGED · слот pr закрыт\n2026-12-28 14:12 · build-ci #128: FAILURE — шаг deploy-env · дописан слот diagnose\n2026-12-28 14:14 · diagnose: категория env · fixHint: WALL_API_TOKEN · HANDOFF: fix\n2026-12-28 14:16 · fix 1/2 (fix-limit): коммит в feature/PRJ-42 · перезапуск ×2\n2026-12-28 14:18 · build-ci #129: SUCCESS · слот ci(build) закрыт";
+  reparse();
+  if(!await tick(500))return;
+
+  tAuto("подтверждение 🔒 «запуск деплоя» — deploy-ci · APP wall · ENV staging","1");
+  SIM.gates=["job-deploy.json"];reparse();
+  if(!await tick(700))return;
+  SIM.gates=[];
+  tLine("t-a","агент: deploy-ci #61: SUCCESS — стенд staging обновлён");
+  if(!await tick(500))return;
+
+  tAuto("подтверждение 🔒 «верификация стенда» — verify-staging · APP wall","1");
+  SIM.gates=["job-verify.json"];reparse();
+  if(!await tick(700))return;
+  SIM.gates=[];
+  tLine("t-ok","агент: verify-staging: VERDICT: PASS");
+  SIM.plan=PLAN_HEAD+"\n## Реестр слотов\n| слот | статус | чего ждёт | попытки |\n| task | выполнен | — | — |\n| pr | выполнен | — | 1 |\n| ci(build) | выполнен | — | ×2 |\n| diagnose | выполнен | — | — |\n| fix | выполнен | — | — |\n| ci(deploy) | выполнен | — | — |\n| ci(verify) | выполнен | — | — |\n## Журнал\n2026-12-28 14:02 · план создан · фазы комплекта: task → pr → ci\n2026-12-28 14:04 · task: TDD red→green ×3 · коммиты 3 в feature/PRJ-42\n2026-12-28 14:04 · слот task закрыт → pr\n2026-12-28 14:05 · квитанция: push+PR — OK · PR #7 · run=PRJ-42\n2026-12-28 14:05 · ждёт: мерж PR #7 · https://gitea/repo/pulls/7\n2026-12-28 14:09 · PR #7: MERGED · слот pr закрыт\n2026-12-28 14:12 · build-ci #128: FAILURE — шаг deploy-env · дописан слот diagnose\n2026-12-28 14:14 · diagnose: категория env · fixHint: WALL_API_TOKEN · HANDOFF: fix\n2026-12-28 14:16 · fix 1/2 (fix-limit): коммит в feature/PRJ-42 · перезапуск ×2\n2026-12-28 14:18 · build-ci #129: SUCCESS · слот ci(build) закрыт\n2026-12-28 14:20 · квитанция: job deploy-ci #61 — SUCCESS · стенд staging\n2026-12-28 14:22 · квитанция: job verify-staging — VERDICT: PASS\n2026-12-28 14:22 · DoD: met · план закрыт";
+  reparse();
+  if(!await tick(600))return;
+  tLine("t-ok","агент: DoD: met · план закрыт · архив: archive/PRJ-42/");
+  SIM.archived=true;
+  renderFiles();
+  tLine("t-p","<span class='pr'>❯</span> <span class='t-cursor'></span>");
+  setSt("завершён: PASS","done");
+  notify("ok","архив: archive/PRJ-42/ — прогон закрыт");
+  finishBtn();
+  function finishBtn(){
+    btn.disabled=false;btn.textContent="▶ повторить прогон";
+  }
+}
+function resetUI(){
+  $("#term").innerHTML='<div class="tl t-dim">терминал пуст · нажми «запустить прогон»</div>';
+  $("#regBody").innerHTML="";
+  $("#queue").innerHTML='<div class="qempty">открытых ожиданий нет</div>';
+  $("#jfeed").innerHTML='<span class="qempty">записей нет</span>';
+  $("#nfeed").innerHTML='<span class="qempty">пока тихо</span>';
+  SIM={plan:"",gates:[],issues:false,archived:false};
+  lastParse=null;
+  renderFiles();
+  $("#planfile").innerHTML="(<span class='rl'>файла ещё нет — прогон не создан</span>)";
+  $("#pStat").textContent="парсер: файлов нет";
+  $("#pQ").textContent="очередь «что ждёт тебя»: —";
+  $("#pT").textContent="токены в полёте: —";
+  setSt("ожидание","");
+  var old=document.querySelector(".toast");if(old)old.remove();
+}
+$("#btnRun").addEventListener("click",scenario);
+$("#btnRst").addEventListener("click",function(){
+  runId++;
+  if(fireAbort)fireAbort();
+  resetUI();
+  var b=$("#btnRun");b.disabled=false;b.textContent="▶ запустить прогон";
+});
+
+window.__sim={
+  parse:parsePlan,
+  queue:queueOf,
+  state:function(){return {slots:lastParse?lastParse.slots.length:0,
+    journal:lastParse?lastParse.journal.length:0,
+    queue:lastParse?queueOf(lastParse).length:0,
+    gates:SIM.gates.length,plan:SIM.plan,done:$("#mSt").textContent};}
+};
+
+})();
+</script>
+</body>
+</html>
