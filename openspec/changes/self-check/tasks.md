@@ -19,6 +19,12 @@
 - [x] 3.2 `openspec validate self-check --strict` — valid; `python3 dev/ship-kit/core/build.py --check` — 0 drift. Верификация: вывод команд.
 - [x] 3.3 Коммит + ff-мерж в v4 + пуш в оба ремоута: `feat(skills): change self-check применён — ship-kit 5.15.0: скрипт самопроверки контура check-contour.sh (статика+проба движка, живой тест подхвата через git push --dry-run)`. Верификация: `git log -1`; ls-remote обоих ремоутов = HEAD.
 
+## 4. Node-версия скрипта (правка по запросу владельца, 2026-12-28)
+
+- [x] 4.1 `skills/ship-kit-setup/hooks/check-contour.mjs` (node, stdlib, без пакетов) вместо bash-версии: те же проверки, два слоя, `--dump`, exit-коды; `check-contour.sh` удалён из поставки. Верификация: `node dev/ship-kit/stand/self-check-test.mjs` — PASS (позитив + негатив).
+- [x] 4.2 Тексты и приёмка на node: setup SKILL.md (запуск `node`, exec-бит — только движку), reference.md, docs/ship-kit.md, upgrade 5.15.0, эталоны 8.48, `check.sh` — блок вызывает `self-check-test.mjs` (логика теста — node); артефакты change (proposal/design/spec) синхронны. Верификация: `grep -r 'check-contour.sh' skills dev openspec` — только исторические строки задач 1.x–3.3; `openspec validate self-check --strict`.
+- [x] 4.3 Коммит + ff-мерж в v4 + пуш в оба ремоута: `feat(skills): self-check — node вместо bash: check-contour.mjs (stdlib), стенд-тест self-check-test.mjs`. Верификация: `git log -1`; ls-remote обоих ремоутов = HEAD.
+
 ## Workflow follow-up
 
 - Живой тест у реального участника (setup → скрипт → dry-run-проверка) — за человеком; итог — в e2e-run.md.

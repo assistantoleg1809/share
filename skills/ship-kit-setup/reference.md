@@ -447,14 +447,15 @@ PASS/FAIL/INFO, вывод «контур активен / не активен /
 строки `OK / WROTE (пусто) / SKIPPED / GATE: none / SUMMARY` —
 см. SKILL.md «Проверка контура (read-only)».
 
-### Скрипт check-contour.sh (без сессии)
+### Скрипт check-contour.mjs (без сессии)
 
-Поставка включает `hooks/check-contour.sh`; setup копирует его рядом
-с движком в `.qwen/hooks/` (exec-бит, тем же `cp -p`). Запуск
+Поставка включает `hooks/check-contour.mjs` (node, stdlib, без
+пакетов); setup копирует его рядом с движком в `.qwen/hooks/` (тем
+же `cp -p`; скрипту exec-бит не нужен — запуск через `node`). Запуск
 участником руками — сессия и LLM не нужны:
 
 ```bash
-bash .qwen/hooks/check-contour.sh [--dump]
+node .qwen/hooks/check-contour.mjs [--dump]
 ```
 
 Корень проекта — по расположению скрипта; работает из любого

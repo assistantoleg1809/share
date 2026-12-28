@@ -431,7 +431,7 @@ PreToolUse-хук `ship-kit-gate.py` требует токен гейта — б
 `OK / WROTE (пусто) / SKIPPED / GATE: none / SUMMARY`.
 
 **Скрипт для участника (без сессии)**: setup кладёт рядом с движком
-`check-contour.sh` — `bash .qwen/hooks/check-contour.sh` из любого
+`check-contour.mjs` — `node .qwen/hooks/check-contour.mjs` из любого
 каталога проекта: те же статические проверки и проба движка, вердикт
 «КОНТУР: ИСПРАВЕН/НЕ ИСПРАВЕН» (exit ≠ 0 при FAIL) и инструкция
 живого теста подхвата: попросить агента выполнить

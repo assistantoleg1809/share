@@ -14,10 +14,10 @@
 
 ## What Changes
 
-- **Скрипт `hooks/check-contour.sh` в поставке `ship-kit-setup`**:
-  setup копирует его рядом с движком в `.qwen/hooks/` проекта
-  (exec-бит, как у движка). Запуск человеком:
-  `bash .qwen/hooks/check-contour.sh` — из любого каталога проекта,
+- **Скрипт `hooks/check-contour.mjs` в поставке `ship-kit-setup`**
+  (node, stdlib, без пакетов): setup копирует его рядом с движком в
+  `.qwen/hooks/` проекта (тем же `cp -p`). Запуск человеком:
+  `node .qwen/hooks/check-contour.mjs` — из любого каталога проекта,
   без сессии и LLM.
 - **Что делает скрипт**: статические проверки (движок с exec-битом,
   python3, секция PreToolUse в `.qwen/settings.json` с matcher и
@@ -54,7 +54,7 @@
 
 ## Impact
 
-- `skills/ship-kit-setup/hooks/check-contour.sh` — новый файл
+- `skills/ship-kit-setup/hooks/check-contour.mjs` — новый файл
   поставки.
 - `skills/ship-kit-setup/SKILL.md` (протокол копирования, режим
   «проверь контур», напоминание в отчёте), `reference.md` (секция
