@@ -1,0 +1,435 @@
+/*
+ * app.js — диспетчерская: дерево «проекты → ворктри» (бейджи статусов),
+ * панель деталей ворктри (IDE/терминал/создать/удалить), формы создания
+ * и удаления ворктри, автообновление ≤5 с, тосты с человекочитаемыми ошибками.
+ */
+(function (global) {
+  'use strict';
+
+  const POLL_MS = 4000;
+  const BASE_FONT = 14;
+
+  async function api(path, opts) {
+    const res = await fetch(path, opts);
+    let body = null;
+    try { body = await res.json(); } catch (e) { /* не JSON */ }
+    return { status: res.status, body };
+  }
+
+  async function post(path, payload) {
+    return api(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  const App = {
+    state: null,
+    tree: [],
+    expanded: new Set(),
+    selected: null, // {project, path}
+    _timer: null,
+    _lastUpdated: null,
+
+    async init() {
+      global.TermUI.init();
+      document.getElementById('btn-refresh').addEventListener('click', () => this.pollNow());
+      await this.loadState();
+      await this.pollNow();
+      this._timer = setInterval(() => this.pollNow(), POLL_MS);
+      setInterval(() => this._tickUpdated(), 1000);
+    },
+
+    async loadState() {
+      const { body } = await api('/api/state');
+      this.state = body;
+      if (!body) {
+        this.globalError('не удалось получить /api/state — сервер жив?');
+        return;
+      }
+      const cfg = body.config || {};
+      const parts = [`v${body.version}`, `конфиг: ${cfg.path || 'нет'} (${cfg.source || '—'})`];
+      if (cfg.warnings && cfg.warnings.length) parts.push('⚠ ' + cfg.warnings.join('; '));
+      parts.push(`терминал: ${body.terminalMode}`);
+      const badge = document.getElementById('server-info');
+      badge.textContent = parts.join(' · ');
+      badge.title = (cfg.warnings || []).join('\n') || 'предупреждений нет';
+    },
+
+    globalError(msg) {
+      const e = document.getElementById('global-error');
+      e.textContent = msg;
+      e.hidden = !msg;
+    },
+
+    async pollNow() {
+      const conn = document.getElementById('conn-badge');
+      try {
+        const { body } = await api('/api/tree');
+        if (!body || !body.ok) throw new Error((body && body.error) || 'нет ok в ответе');
+        this.tree = body.tree;
+        this._lastUpdated = Date.now();
+        conn.textContent = 'сервер: на связи';
+        conn.dataset.kind = 'ok';
+        this.globalError('');
+        this.renderTree();
+        this.renderDetails();
+      } catch (e) {
+        conn.textContent = 'сервер: недоступен';
+        conn.dataset.kind = 'err';
+        this.globalError('не удалось обновить дерево: ' + e.message);
+      }
+    },
+
+    _tickUpdated() {
+      const elx = document.getElementById('updated');
+      if (this._lastUpdated == null) { elx.textContent = ''; return; }
+      const s = Math.round((Date.now() - this._lastUpdated) / 1000);
+      elx.textContent = 'обновлено ' + s + ' с назад';
+    },
+
+    /* ── дерево ─────────────────────────────────────────────────── */
+
+    projectOf(name) { return this.tree.find((p) => p.name === name) || null; },
+
+    worktreeOf(project, path) {
+      const p = this.projectOf(project);
+      return p ? p.worktrees.find((w) => w.path === path) || null : null;
+    },
+
+    renderTree() {
+      const root = document.getElementById('tree');
+      root.textContent = '';
+      if (!this.tree.length) {
+        root.appendChild(el('div', 'empty', 'проектов нет — создайте project-tree.json рядом с server.js и перезапустите'));
+        return;
+      }
+      for (const p of this.tree) {
+        const wrap = el('div', 'project');
+        wrap.dataset.name = p.name;
+        const row = el('div', 'project-row' + (p.exists ? '' : ' missing'));
+        row.appendChild(el('span', 'twisty', this.expanded.has(p.name) ? '▾' : '▸'));
+        row.appendChild(el('span', 'pname', p.name));
+        if (p.exists) {
+          row.appendChild(el('span', 'count', `${p.worktreeCount} ворктри`));
+        } else {
+          const err = el('span', 'count err', 'нет каталога');
+          err.title = p.error || '';
+          row.appendChild(err);
+        }
+        if (p.error && p.exists) {
+          const warn = el('span', 'count err', '⚠');
+          warn.title = p.error;
+          row.appendChild(warn);
+        }
+        row.addEventListener('click', () => {
+          if (this.expanded.has(p.name)) this.expanded.delete(p.name);
+          else this.expanded.add(p.name);
+          this.renderTree();
+        });
+        wrap.appendChild(row);
+
+        if (this.expanded.has(p.name)) {
+          const list = el('div', 'worktrees');
+          if (!p.worktrees.length && p.exists) list.appendChild(el('div', 'empty small', 'ворктри нет'));
+          for (const w of p.worktrees) {
+            list.appendChild(this._worktreeRow(p, w));
+          }
+          wrap.appendChild(list);
+        }
+        root.appendChild(wrap);
+      }
+    },
+
+    _worktreeRow(p, w) {
+      const row = el('div', 'worktree' + (w.pathExists === false ? ' missing' : ''));
+      const isSel = this.selected && this.selected.project === p.name && this.selected.path === w.path;
+      if (isSel) row.classList.add('selected');
+
+      const label = el('span', 'branch mono');
+      label.textContent = w.isMain ? '★ ' + (w.branch || 'detached') : (w.branch || 'detached');
+      label.title = w.path + (w.detached ? ' (detached HEAD ' + (w.head || '') + ')' : '');
+      row.appendChild(label);
+
+      const badges = el('span', 'wt-badges');
+      if (!w.pathExists) {
+        const b = el('span', 'b red', '✖ пути нет');
+        b.title = w.error || 'каталог ворктри отсутствует';
+        badges.appendChild(b);
+      } else if (w.dirty === true) {
+        badges.appendChild(el('span', 'b yellow', '● dirty'));
+      } else if (w.dirty === false) {
+        badges.appendChild(el('span', 'b green', '● чистый'));
+      } else if (w.error) {
+        const b = el('span', 'b gray', '● ?');
+        b.title = w.error;
+        badges.appendChild(b);
+      }
+      if (w.ahead != null && w.ahead > 0) badges.appendChild(el('span', 'b blue', '↑' + w.ahead));
+      if (w.behind != null && w.behind > 0) badges.appendChild(el('span', 'b magenta', '↓' + w.behind));
+      if (w.terminalAlive) badges.appendChild(el('span', 'b cyan', '⌨ терминал'));
+      row.appendChild(badges);
+      row.addEventListener('click', () => this.select(p.name, w.path));
+      return row;
+    },
+
+    select(project, path) {
+      this.selected = { project, path };
+      this.renderTree();
+      this.renderDetails();
+    },
+
+    /* ── панель деталей ─────────────────────────────────────────── */
+
+    renderDetails() {
+      const root = document.getElementById('details');
+      if (!this.selected) {
+        root.textContent = '';
+        root.appendChild(el('div', 'empty', 'выбери ворктри слева — панель деталей появится здесь'));
+        return;
+      }
+      const { project, path } = this.selected;
+      const p = this.projectOf(project);
+      const w = p && this.worktreeOf(project, path);
+      root.textContent = '';
+
+      if (!w) {
+        root.appendChild(el('div', 'empty', 'ворктри пропал из дерева (удалён?) — обнови'));
+        return;
+      }
+
+      const h = el('h2');
+      h.appendChild(el('span', 'chip' + (w.isMain ? ' main' : ''), w.branch || 'detached'));
+      if (w.isMain) h.appendChild(el('span', 'muted', ' основной чекаут'));
+      if (w.detached) h.appendChild(el('span', 'muted mono', ' @' + (w.head || '')));
+      root.appendChild(h);
+
+      const pathEl = el('div', 'path mono');
+      pathEl.textContent = w.path;
+      pathEl.title = w.path + ' — клик копирует';
+      pathEl.addEventListener('click', () => {
+        try { navigator.clipboard.writeText(w.path); this.toast('путь скопирован', 'ok'); } catch (e) { /* ignore */ }
+      });
+      root.appendChild(pathEl);
+
+      const badges = el('div', 'status-badges');
+      const add = (cls, text, title) => { const b = el('span', 'b ' + cls, text); if (title) b.title = title; badges.appendChild(b); };
+      add(w.pathExists === false ? 'red' : 'green', w.pathExists === false ? '✖ путь не существует' : '✓ путь существует');
+      if (w.dirty === true) add('yellow', '● есть изменения');
+      else if (w.dirty === false) add('green', '● рабочее дерево чистое');
+      else if (w.error) add('gray', '● статус неизвестен: ' + w.error);
+      const ab = [];
+      if (w.ahead == null && w.behind == null) ab.push('upstream: —');
+      else ab.push(`↑${w.ahead == null ? 0 : w.ahead} ↓${w.behind == null ? 0 : w.behind}`);
+      add('blue', ab.join(' '));
+      add(w.terminalAlive ? 'cyan' : 'gray', w.terminalAlive ? '⌨ живой терминал' : '⌨ терминала нет');
+      add('gray', `ворктри у проекта: ${p.worktreeCount}`);
+      root.appendChild(badges);
+
+      const actions = el('div', 'actions');
+
+      const editorsRow = el('div', 'row');
+      editorsRow.appendChild(el('span', 'muted', 'IDE:'));
+      const editors = (this.state && this.state.editors) || {};
+      const names = Object.keys(editors);
+      if (!names.length) editorsRow.appendChild(el('span', 'muted', ' редакторы не настроены'));
+      for (const name of names) {
+        const btn = el('button', 'btn' + (this.state && this.state.defaultEditor === name ? ' primary' : ''), name);
+        const ed = editors[name] || {};
+        btn.title = (this.state && this.state.defaultEditor === name ? 'по умолчанию · ' : '') +
+          `cli: ${ed.cli || '—'}; apps: ${(ed.apps || []).join(' / ') || '—'}`;
+        btn.addEventListener('click', () => this.openIde(w.path, name));
+        editorsRow.appendChild(btn);
+      }
+      actions.appendChild(editorsRow);
+
+      const row2 = el('div', 'row');
+      const termBtn = el('button', 'btn', w.terminalAlive ? '⌨ терминал (живой)' : '⌨ открыть терминал');
+      termBtn.addEventListener('click', () => global.TermUI.open(w.path));
+      row2.appendChild(termBtn);
+
+      const createBtn = el('button', 'btn', '⑃ создать ворктри из этого');
+      createBtn.title = 'новая ветка и чекаут на базе текущей';
+      createBtn.addEventListener('click', () => this.openCreateModal(project, w.branch || 'main'));
+      row2.appendChild(createBtn);
+
+      if (!w.isMain) {
+        const rmBtn = el('button', 'btn danger', '✕ удалить ворктри');
+        rmBtn.addEventListener('click', () => this.openRemoveModal(project, w));
+        row2.appendChild(rmBtn);
+      } else {
+        const hint = el('span', 'muted', 'основной чекаут удалить нельзя');
+        hint.title = 'удаление доступно только для linked worktree';
+        row2.appendChild(hint);
+      }
+      actions.appendChild(row2);
+      root.appendChild(actions);
+    },
+
+    async openIde(path, editor) {
+      const r = await post('/api/open/ide', { path, editor });
+      const b = r.body || {};
+      if (b.ok) this.toast(`запущено: ${b.cmd}`, 'ok');
+      else this.toast(`IDE не открылось: ${b.error || 'неизвестная ошибка'} (HTTP ${r.status})`, 'err');
+      if (r.status === 503) console.warn('[web-tree] IDE не найдено:', b.error);
+    },
+
+    /* ── модалки ────────────────────────────────────────────────── */
+
+    _modal(title, contentEl) {
+      const root = document.getElementById('modal-root');
+      root.textContent = '';
+      const back = el('div', 'modal-back');
+      const box = el('div', 'modal');
+      box.appendChild(el('div', 'modal-title', title));
+      const close = el('button', 'btn sm modal-close', '✕');
+      close.addEventListener('click', () => { back.remove(); });
+      box.appendChild(close);
+      box.appendChild(contentEl);
+      back.appendChild(box);
+      back.addEventListener('click', (e) => { if (e.target === back) back.remove(); });
+      root.appendChild(back);
+      return back;
+    },
+
+    async openCreateModal(project, baseBranch) {
+      const p = this.projectOf(project);
+      const content = el('div', 'modal-body');
+      const errBox = el('div', 'form-error');
+      errBox.hidden = true;
+
+      const branchInput = el('input', 'input mono');
+      branchInput.placeholder = 'feature/…';
+      branchInput.spellcheck = false;
+
+      const baseSelect = el('select', 'input');
+      baseSelect.appendChild(el('option', '', baseBranch || '')).value = baseBranch || '';
+      const br = await api('/api/branches?project=' + encodeURIComponent(project));
+      const branches = (br.body && br.body.branches) || [];
+      for (const b of branches) {
+        const o = el('option', '', b);
+        o.value = b;
+        if (b === baseBranch) o.selected = true;
+        baseSelect.appendChild(o);
+      }
+
+      const pathInput = el('input', 'input mono');
+      pathInput.placeholder = 'путь чекаута';
+      pathInput.spellcheck = false;
+      const defaultPath = () => (p ? `${p.path}/.qwen/worktrees/${branchInput.value.trim()}` : '');
+      let pathTouched = false;
+      pathInput.addEventListener('input', () => { pathTouched = true; });
+      const refreshPath = () => {
+        if (!pathTouched) pathInput.value = defaultPath();
+      };
+      refreshPath();
+
+      const form = el('div', 'form');
+      form.appendChild(el('label', '', 'имя новой ветки'));
+      form.appendChild(branchInput);
+      form.appendChild(el('label', '', 'базовая ветка'));
+      form.appendChild(baseSelect);
+      form.appendChild(el('label', '', 'путь ворктри (по умолчанию: <проект>/.qwen/worktrees/<ветка>)'));
+      form.appendChild(pathInput);
+      content.appendChild(form);
+      content.appendChild(errBox);
+
+      const row = el('div', 'row');
+      const submit = el('button', 'btn primary', 'создать');
+      submit.disabled = true;
+      const sync = () => { submit.disabled = !branchInput.value.trim(); refreshPath(); };
+      branchInput.addEventListener('input', sync);
+      sync();
+      const cancel = el('button', 'btn', 'отмена');
+      cancel.addEventListener('click', () => back.remove());
+      row.appendChild(submit);
+      row.appendChild(cancel);
+      content.appendChild(row);
+
+      const back = this._modal(`новый ворктри в проекте «${project}»`, content);
+      branchInput.focus();
+
+      submit.addEventListener('click', async () => {
+        submit.disabled = true;
+        errBox.hidden = true;
+        const r = await post('/api/worktree/create', {
+          project,
+          branch: branchInput.value.trim(),
+          base: baseSelect.value || undefined,
+          path: pathTouched && pathInput.value.trim() ? pathInput.value.trim() : undefined,
+        });
+        const b = r.body || {};
+        if (b.ok) {
+          back.remove();
+          this.toast(`создано: ${b.branch} → ${b.path}`, 'ok');
+          this.expanded.add(project);
+          this.selected = { project, path: b.path };
+          await this.pollNow();
+        } else {
+          errBox.textContent = b.error || 'неизвестная ошибка';
+          errBox.hidden = false;
+          submit.disabled = false;
+        }
+      });
+    },
+
+    openRemoveModal(project, w) {
+      const content = el('div', 'modal-body');
+      const errBox = el('div', 'form-error');
+      errBox.hidden = true;
+      content.appendChild(el('div', '', `Удалить ворктри «${w.branch || 'detached'}»?`));
+      const pathEl = el('div', 'path mono');
+      pathEl.textContent = w.path;
+      content.appendChild(pathEl);
+      const note = el('div', 'muted small', 'ветка останется в репозитории; изменения не зафиксированы — git откажется удалять dirty-ворктри');
+      content.appendChild(note);
+      content.appendChild(errBox);
+      const row = el('div', 'row');
+      const submit = el('button', 'btn danger', 'удалить');
+      const cancel = el('button', 'btn', 'отмена');
+      cancel.addEventListener('click', () => back.remove());
+      row.appendChild(submit);
+      row.appendChild(cancel);
+      content.appendChild(row);
+      const back = this._modal('удаление ворктри', content);
+      submit.addEventListener('click', async () => {
+        submit.disabled = true;
+        errBox.hidden = true;
+        const r = await post('/api/worktree/remove', { project, path: w.path });
+        const b = r.body || {};
+        if (b.ok) {
+          back.remove();
+          this.toast('удалено: ' + b.path, 'ok');
+          if (this.selected && this.selected.path === w.path) this.selected = null;
+          await this.pollNow();
+        } else {
+          errBox.textContent = b.error || 'неизвестная ошибка';
+          errBox.hidden = false;
+          submit.disabled = false;
+        }
+      });
+    },
+
+    /* ── тосты ──────────────────────────────────────────────────── */
+
+    toast(msg, kind) {
+      const root = document.getElementById('toasts');
+      const t = el('div', 'toast ' + (kind || ''), msg);
+      root.appendChild(t);
+      setTimeout(() => { t.classList.add('fade'); }, 5000);
+      setTimeout(() => { t.remove(); }, 6000);
+    },
+  };
+
+  global.App = App;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+window.addEventListener('DOMContentLoaded', () => { window.App.init(); });

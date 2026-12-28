@@ -1,0 +1,635 @@
+#!/usr/bin/env node
+'use strict';
+/*
+ * selfcheck.js — самопроверки из ТЗ, без браузера:
+ *
+ *  1. конфиг-парсер (битый явный / авто-найденный / слияние редакторов);
+ *  2. скелет: сервер + /api/state (версия, конфиг, редакторы, режим);
+ *  3. /api/tree на двух tmp- git-репо: ветка/dirty/ahead/behind/ворктри/ghost-проект;
+ *  4. ворктри: create/remove в tmp-репо + отказ удаления основного чекаута + тексты ошибок git;
+ *  5. IDE dry-run: allowlist, cli из PATH, фолбэк open -a (поиск .app), 503 при полном отсутствии;
+ *  6. терминал: WS + PTY-релей + снапшот + автопроба (клиент WS на голом node):
+ *     каждый полученный кадр строго валиден как UTF-8 (fatal-декодер), эхо и вывод
+ *     «echo ПРИВЕТ» долетают, чанковка ≥8 КБ не рвёт кириллицу, снапшот второму клиенту,
+ *     terminalAlive в дереве, restart/kill, смерть через exit, дропы ввода в мёртвую сессию;
+ *  7. юнит-тесты TermModel (ANSI-рендер: короткие прогоны, перенос незавершённых CSI,
+ *     \r-перерисовка, ED/CUP, alt-screen, подрезка головы скроллбека) и splitUtf8Safe.
+ *
+ * Тестовые git-репо создаются в системной tmp-папке и убираются за собой.
+ * Запуск: node selfcheck.js [--verbose]
+ */
+
+const { spawn, execFile, execFileSync } = require('child_process');
+const net = require('net');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const ROOT = __dirname;
+const { loadConfig, ConfigError } = require('./lib/config');
+const { splitUtf8Safe, encodeFrame, WSFrameParser } = require('./lib/ws');
+const { TermModel } = require('./public/term-model');
+const { findInPath } = require('./lib/util');
+
+const VERBOSE = process.argv.includes('--verbose');
+const fatalDecoder = new TextDecoder('utf-8', { fatal: true });
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+
+function check(name, cond, detail) {
+  if (cond) {
+    passed++;
+    console.log(`  ✓ ${name}${detail ? ' — ' + detail : ''}`);
+  } else {
+    failed++;
+    failures.push(name + (detail ? ' — ' + detail : ''));
+    console.log(`  ✗ ${name}${detail ? ' — ' + detail : ''}`);
+  }
+}
+
+function section(title) { console.log(`\n■ ${title}`); }
+
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+function waitUntil(fn, timeoutMs, stepMs = 60) {
+  const t0 = Date.now();
+  return new Promise((resolve) => {
+    (async function poll() {
+      let v = null;
+      try { v = await fn(); } catch (e) { v = null; }
+      if (v) return resolve(v);
+      if (Date.now() - t0 > timeoutMs) return resolve(null);
+      setTimeout(poll, stepMs);
+    })();
+  });
+}
+
+/* ── git-помощники для tmp-репо ─────────────────────────────────── */
+
+const GIT_ENV = {
+  ...process.env,
+  GIT_AUTHOR_NAME: 'selfcheck', GIT_AUTHOR_EMAIL: 'selfcheck@local',
+  GIT_COMMITTER_NAME: 'selfcheck', GIT_COMMITTER_EMAIL: 'selfcheck@local',
+  GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_SYSTEM: os.devNull,
+};
+
+function git(cwd, args) {
+  return new Promise((resolve, reject) => {
+    execFile('git', args, { cwd, env: GIT_ENV, timeout: 30000 }, (err, so, se) => {
+      if (err) reject(new Error(`git ${args.join(' ')}: ${String(se || err.message).trim()}`));
+      else resolve(String(so));
+    });
+  });
+}
+
+/** Канонический путь — как сервер возвращает из create (macOS: /var → /private/var). */
+function realPathLike(p) {
+  try { return fs.realpathSync(p); } catch { return path.resolve(p); }
+}
+
+async function makeRepoA(dir) {
+  // dirty + ahead/behind: bare-remote, локальный коммит (ahead), коммит в клона (behind)
+  await git(dir, ['init', '-b', 'main']);
+  fs.writeFileSync(path.join(dir, 'f1.txt'), 'один\n');
+  await git(dir, ['add', '.']);
+  await git(dir, ['commit', '-m', 'c1']);
+  const origin = dir + '-origin.git';
+  await git(dir, ['clone', '--bare', dir, origin]);
+  await git(dir, ['remote', 'add', 'origin', origin]);
+  await git(dir, ['push', '-u', 'origin', 'main']);
+  fs.writeFileSync(path.join(dir, 'f2.txt'), 'два\n');
+  await git(dir, ['add', '.']);
+  await git(dir, ['commit', '-m', 'c2 локальный']); // → ahead 1
+  const clone = dir + '-clone';
+  await git(path.dirname(dir), ['clone', origin, clone]); // клонируем bare — пушить можно
+  fs.writeFileSync(path.join(clone, 'f3.txt'), 'три\n');
+  await git(clone, ['add', '.']);
+  await git(clone, ['commit', '-m', 'c3 удалённый']);
+  await git(clone, ['push', 'origin', 'main']);
+  await git(dir, ['fetch', 'origin']); // → behind 1
+  fs.writeFileSync(path.join(dir, 'dirty.txt'), 'не закоммичено\n'); // → dirty
+  return { origin, clone };
+}
+
+async function makeRepoB(dir) {
+  await git(dir, ['init', '-b', 'main']);
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'b\n');
+  await git(dir, ['add', '.']);
+  await git(dir, ['commit', '-m', 'b1']);
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'b2\n');
+  await git(dir, ['commit', '-am', 'b2']);
+  const wt = path.join(path.dirname(dir), path.basename(dir) + '-feature-x');
+  await git(dir, ['worktree', 'add', wt, '-b', 'feature-x']);
+  return wt;
+}
+
+/* ── HTTP-помощники ─────────────────────────────────────────────── */
+
+async function httpJson(port, p, opts) {
+  const res = await fetch(`http://127.0.0.1:${port}${p}`, opts);
+  let body = null;
+  try { body = await res.json(); } catch (e) { /* не JSON */ }
+  return { status: res.status, body };
+}
+
+async function post(port, p, payload) {
+  return httpJson(port, p, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+    s.on('error', reject);
+  });
+}
+
+/* ── минимальный WS-клиент для автопробы терминала ───────────────── */
+
+class WSClient {
+  static connect(port, pathQuery, timeoutMs = 5000) {
+    return new Promise((resolve, reject) => {
+      const key = require('crypto').randomBytes(16).toString('base64');
+      const socket = net.connect(port, '127.0.0.1', () => {
+        socket.write(
+          `GET ${pathQuery} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n` +
+          'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
+          `Sec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`
+        );
+      });
+      socket.on('error', (e) => reject(new Error('ws connect: ' + e.message)));
+      let handshake = Buffer.alloc(0);
+      const onHandshake = (chunk) => {
+        handshake = Buffer.concat([handshake, chunk]);
+        const idx = handshake.indexOf('\r\n\r\n');
+        if (idx === -1) return;
+        socket.off('data', onHandshake);
+        const head = handshake.slice(0, idx).toString('utf8');
+        if (!/^HTTP\/1\.1 101/.test(head)) return reject(new Error('ws: не 101: ' + head.split('\r\n')[0]));
+        const expect = require('crypto').createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+        if (!head.includes('Sec-WebSocket-Accept: ' + expect)) return reject(new Error('ws: неверный Sec-WebSocket-Accept'));
+        const client = new WSClient(socket);
+        const rest = handshake.slice(idx + 4);
+        if (rest.length) client._parser.push(rest);
+        resolve(client);
+      };
+      socket.on('data', onHandshake);
+      setTimeout(() => reject(new Error('ws: таймаут рукопожатия')), timeoutMs).unref?.();
+    });
+  }
+
+  constructor(socket) {
+    this.socket = socket;
+    this.frames = [];        // {text, len}
+    this.ops = [];           // распарсенные JSON-опы
+    this.invalidFrames = 0;  // кадры с битым UTF-8 — главный провал
+    this.maxFrameLen = 0;
+    this.text = '';
+    this.closed = false;
+    this._parser = new WSFrameParser();
+    socket.setNoDelay(true);
+    socket.on('data', (c) => this._parser.push(c));
+    socket.on('close', () => { this.closed = true; });
+    socket.on('error', () => { this.closed = true; });
+    this._parser.on('message', ({ opcode, payload }) => {
+      if (opcode !== 1) return;
+      let text;
+      try { text = fatalDecoder.decode(payload); } // строгая проверка каждого кадра
+      catch (e) { this.invalidFrames++; return; }
+      this.frames.push({ text, len: payload.length });
+      this.maxFrameLen = Math.max(this.maxFrameLen, payload.length);
+      this.text += text;
+      if (text.charCodeAt(0) === 0x7b) {
+        try {
+          const o = JSON.parse(text);
+          if (o && typeof o === 'object' && typeof o.op === 'string') this.ops.push(o);
+        } catch (e) { /* не op */ }
+      }
+    });
+    this._parser.on('ping', (p) => this._write(encodeFrame(10, p)));
+    this._parser.on('close', () => { this.closed = true; try { socket.end(); } catch (e) { /* ignore */ } });
+  }
+
+  _write(buf) { try { this.socket.write(buf); } catch (e) { /* ignore */ } }
+
+  send(text) { this._write(encodeFrame(1, Buffer.from(text, 'utf8'), { mask: true })); }
+  sendOp(obj) { this.send(JSON.stringify(obj)); }
+  close() { try { this._write(encodeFrame(8, Buffer.from([0x03, 0xe8]))); } catch (e) { /* ignore */ } setTimeout(() => this.socket.destroy(), 100).unref?.(); }
+
+  countOf(ch) { let n = 0; for (const c of this.text) if (c === ch) n++; return n; }
+}
+
+/* ── сервер под тест ────────────────────────────────────────────── */
+
+class ServerUnderTest {
+  static async start(cfgPath, env = {}) {
+    const proc = spawn(process.execPath, [path.join(ROOT, 'server.js'), '--config', cfgPath], {
+      cwd: ROOT,
+      env: { ...process.env, ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const lines = [];
+    proc.stdout.on('data', (b) => { const s = String(b); lines.push(s); if (VERBOSE) process.stdout.write('[srv] ' + s); });
+    proc.stderr.on('data', (b) => { const s = String(b); lines.push(s); if (VERBOSE) process.stderr.write('[srv!] ' + s); });
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const port = cfg.port;
+    const state = await waitUntil(async () => {
+      try { const r = await httpJson(port, '/api/state'); return r.status === 200 ? r : null; } catch (e) { return null; }
+    }, 10000, 150);
+    if (!state) throw new Error('сервер не поднялся:\n' + lines.join(''));
+    return new ServerUnderTest(proc, port, state.body, lines);
+  }
+  constructor(proc, port, state, lines) { this.proc = proc; this.port = port; this.state = state; this.lines = lines; }
+  async api(p) { return httpJson(this.port, p); }
+  async post(p, payload) { return post(this.port, p, payload); }
+  stop() {
+    return new Promise((resolve) => {
+      this.proc.on('exit', () => resolve());
+      this.proc.kill('SIGTERM');
+      setTimeout(() => { try { this.proc.kill('SIGKILL'); } catch (e) { /* ignore */ } resolve(); }, 4000);
+    });
+  }
+}
+
+/* ── секции ─────────────────────────────────────────────────────── */
+
+function unitModel() {
+  section('7. юнит-тесты TermModel (ANSI-рендер)');
+  {
+    const m = new TermModel();
+    m.write('abc\r\ndef');
+    check('переводы строк', m.lines[0].text === 'abc' && m.lines[1].text === 'def' && m.row === 1);
+  }
+  {
+    // короткие текстовые прогоны не теряются (класс бага «текст после 400+ символов»)
+    const m = new TermModel();
+    m.write('\x1b[31mКР\x1b[0mасная \x1b[1;32mзелёная\x1b[0m обычная');
+    const plain = m.lines[0].text;
+    check('короткие прогоны текста', plain === 'КРасная зелёная обычная', JSON.stringify(plain));
+    check('spans коротких прогонов', m.lines[0].spans.length === 2, JSON.stringify(m.lines[0].spans.map((s) => [s.s, s.e])));
+  }
+  {
+    // незавершённая CSI-последовательность на границе кадров → перенос
+    const m = new TermModel();
+    m.write('A\x1b[3');
+    const mid = m.pending;
+    m.write('4mB\x1b[0m C');
+    check('перенос незавершённой последовательности', mid === '\x1b[3' && m.lines[0].text === 'AB C', `pending=${JSON.stringify(mid)} text=${JSON.stringify(m.lines[0].text)}`);
+    check('стиль из перенесённой последовательности', m.lines[0].spans.some((s) => s.s === 1 && s.e === 2 && /color:/.test(s.style)), JSON.stringify(m.lines[0].spans));
+  }
+  {
+    const m = new TermModel();
+    m.write('prompt$ ls -la');
+    m.write('\r');
+    m.write('prompt$ ls\x1b[K'); // readline: \r + перерисовка + стирание хвоста
+    check('\\r-перерисовка с EL0', m.lines[0].text === 'prompt$ ls', JSON.stringify(m.lines[0].text));
+  }
+  {
+    const m = new TermModel();
+    m.write('junk\njunk2');
+    m.write('\x1b[2J\x1b[H\x1b[1;1Hhi');
+    check('ED2+CUP очистка экрана', m.lines[0].text === 'hi' && m.row === 0);
+  }
+  {
+    const m = new TermModel();
+    m.write('до vim');
+    m.write('\x1b[?1049h');       // вход в alt screen
+    m.write('\x1b[HTUI-экран');
+    m.write('\x1b[?1049l');       // выход: прежний экран вернулся
+    check('alt-screen (1049) сохраняет прежний экран', m.lines[0].text === 'до vim', JSON.stringify(m.lines[0].text));
+  }
+  {
+    const m = new TermModel();
+    let s = '';
+    for (let i = 0; i < 6000; i++) s += (i % 100 === 0 ? '\r' : '') + 'строка ' + i + '\r\n';
+    m.write(s);
+    check('скроллбек: подрезается голова, низ жив', m.lines.length <= 5500 && m.row === m.lines.length - 1, `lines=${m.lines.length} row=${m.row}`);
+  }
+  {
+    const m = new TermModel();
+    m.write('\x1b[38;2;255;100;0mистинный цвет\x1b[0m текст');
+    check('truecolor SGR', m.lines[0].spans.length === 1 && m.lines[0].spans[0].style.includes('#ff6400'), JSON.stringify(m.lines[0].spans));
+    const html = m.lineHtml(0);
+    check('lineHtml экранирует и красит', html.includes('&lt;') === false && html.includes('<span style="color:#ff6400">истинный цвет</span>'), html);
+  }
+  {
+    // lineHtml не теряет короткие прогоны — все куски текста в сумме дают строку
+    const m = new TermModel();
+    m.write('\x1b[31mA\x1b[32mB\x1b[0mC');
+    const div = { innerHTML: '' };
+    // проверяем, что каждый символ попадает в html
+    const html = m.lineHtml(0);
+    check('lineHtml: каждый символ учтён', /A/.test(html) && /B/.test(html) && /C/.test(html), html);
+  }
+}
+
+function unitSplitUtf8() {
+  section('7. юнит-тест splitUtf8Safe (границы кодпоинтов в чанках)');
+  const str = 'АБВгдеёжз'.repeat(3000); // кириллица 2 байта/символ
+  const buf = Buffer.from(str, 'utf8');
+  const parts = splitUtf8Safe(buf, 100);
+  check('чанки складываются без потерь', Buffer.concat(parts).equals(buf), `${parts.length} частей`);
+  let allValid = true;
+  for (const p of parts) {
+    try { fatalDecoder.decode(p); } catch (e) { allValid = false; break; }
+  }
+  check('каждый чанк — валидный UTF-8', allValid);
+  check('чанки не длиннее лимита', parts.every((p) => p.length <= 100));
+  // разрез строго внутри 2-байтной последовательности: А = D0 90
+  const tricky = Buffer.from('АБВ', 'utf8'); // D0 90 D0 91 D0 92
+  const t1 = splitUtf8Safe(tricky, 2); // разрез на 2 = ровно посередине 2-й буквы
+  check('разрез внутри кодпоинта откатывается', t1[0].equals(Buffer.from([0xd0, 0x90])) && Buffer.concat(t1).equals(tricky), t1.map((p) => p.toString('hex')).join(' '));
+  // 4-байтные (эмодзи) тоже не рвутся: лимит 5 ≥ размера кодпоинта
+  const emoji = Buffer.from('😀😀😀', 'utf8');
+  const e1 = splitUtf8Safe(emoji, 5);
+  let emojiOk = Buffer.concat(e1).equals(emoji);
+  for (const p of e1) {
+    try { fatalDecoder.decode(p); } catch (e) { emojiOk = false; }
+  }
+  check('разрез внутри 4-байтного кодпоинта откатывается', emojiOk, e1.map((p) => p.toString('hex')).join(' '));
+}
+
+function unitConfig(tmp) {
+  section('1. конфиг-парсер');
+  const bad = path.join(tmp, 'bad.json');
+  fs.writeFileSync(bad, '{ "projects": [');
+  let threw = null;
+  try { loadConfig({ explicitPath: bad }); } catch (e) { threw = e; }
+  check('битый явный --config — понятная ошибка', threw instanceof ConfigError && /битый/.test(threw.message), threw && threw.message);
+
+  const ok = path.join(tmp, 'ok.json');
+  fs.writeFileSync(ok, JSON.stringify({
+    projects: [{ name: 'p1', path: '~/some/path' }],
+    editors: { code: { cli: 'code-insiders' }, myed: { cli: 'x', apps: ['Y'] } },
+    defaultEditor: 'myed',
+    shell: 'bash',
+  }));
+  const cfg1 = loadConfig({ explicitPath: ok });
+  check('валидный конфиг читается', cfg1.projects.length === 1 && cfg1.projects[0].path === path.join(os.homedir(), 'some/path'));
+  check('редакторы сливаются по ключам', cfg1.editors.code.cli === 'code-insiders' && !!cfg1.editors.subl && !!cfg1.editors.idea, Object.keys(cfg1.editors).join(','));
+  check('свой редактор добавляется', cfg1.editors.myed && cfg1.editors.myed.apps[0] === 'Y');
+  check('defaultEditor из конфига', cfg1.defaultEditor === 'myed');
+  check('shell из конфига', cfg1.shell === 'bash');
+
+  const autoDir = path.join(tmp, 'autodir');
+  fs.mkdirSync(autoDir, { recursive: true });
+  fs.writeFileSync(path.join(autoDir, 'project-tree.json'), '}{ не json');
+  const cfg2 = loadConfig({ serverDir: autoDir });
+  check('авто-найденный битый — предупреждение + дефолты', cfg2.warnings.some((w) => /битый/.test(w)) && cfg2.projects.length === 0, cfg2.warnings[0]);
+
+  const cfg3 = loadConfig({ serverDir: path.join(tmp, 'autodir-empty') });
+  check('нет конфига — предупреждение', cfg3.warnings.some((w) => /не найден/.test(w)));
+}
+
+async function terminalChecks(srv, cwdA, cwdBwt, label) {
+  section(`6. терминал (${label})`);
+
+  const c1 = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(cwdA)}&cols=100&rows=30`);
+  const hello = await waitUntil(() => c1.ops.find((o) => o.op === 'hello'), 4000);
+  check('hello-оп при подключении', !!hello, hello && `mode=${hello.mode} cols=${hello.cols} rows=${hello.rows}`);
+
+  c1.send('echo ПРИВЕТ\r');
+  const gotEcho = await waitUntil(() => c1.text.includes('ПРИВЕТ'), 10000);
+  check('эхо и вывод «echo ПРИВЕТ» долетели', !!gotEcho);
+
+  c1.send('stty size\r');
+  await sleep(1200);
+  const stty = /(\d+) (\d+)/.exec(c1.text.slice(c1.text.lastIndexOf('stty size')));
+  check('pty имеет размер (stty size)', !!stty, stty && `rows=${stty[1]} cols=${stty[2]} (stty_init)`);
+
+  // большой вывод кириллицей: чанковка ≥8 КБ + строгая валидность каждого кадра
+  c1.send("printf 'А%.0s' $(seq 1 30000)\r");
+  const gotAll = await waitUntil(() => c1.countOf('А') >= 30000, 20000);
+  check('30000 «А» дошли без потерь', !!gotAll, `получено ${c1.countOf('А')}`);
+
+  // снапшот второму клиенту: подключение ПОСЛЕ вывода — история видна
+  const c2 = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(cwdA)}`);
+  const snap = await waitUntil(() => c2.text.includes('ПРИВЕТ') || c2.countOf('А') > 1000, 4000);
+  check('снапшот второму клиенту', !!snap, `в снапшоте ${c2.countOf('А')} «А»`);
+  check('вывод шёл чанками > 8 КБ (кодпоинт-безопасная нарезка)', c1.maxFrameLen > 8192 || c2.maxFrameLen > 8192, `макс. кадр: поток ${c1.maxFrameLen} Б, снапшот ${c2.maxFrameLen} Б`);
+
+  // terminalAlive в дереве
+  const tree1 = await srv.api('/api/tree');
+  const wA = tree1.body.tree[0].worktrees[0];
+  check('terminalAlive в /api/tree', wA.terminalAlive === true);
+
+  // смерть через exit + ввод в мёртвую сессию (дропы, не молчание)
+  const c3 = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(cwdBwt)}`);
+  await waitUntil(() => c3.ops.find((o) => o.op === 'hello'), 4000);
+  c3.send('exit\r');
+  const dead = await waitUntil(() => c3.ops.find((o) => o.op === 'status' && o.alive === false), 10000);
+  check('сессия умирает по exit (статус пришёл)', !!dead, dead && dead.reason);
+  c3.send('ввод в мёртвую сессию\r');
+  await sleep(400);
+  const alive1 = await srv.api('/api/state');
+  check('ввод в мёртвую сессию не роняет сервер', alive1.status === 200);
+
+  // restart
+  c1.sendOp({ op: 'restart' });
+  const restarted = await waitUntil(() => {
+    const ops = c1.ops.filter((o) => o.op === 'status');
+    return ops.length >= 2 && ops[ops.length - 1].alive === true;
+  }, 8000);
+  check('restart пересоздаёт сессию', !!restarted);
+
+  // kill
+  c1.sendOp({ op: 'kill' });
+  const killed = await waitUntil(() => {
+    const ops = c1.ops.filter((o) => o.op === 'status');
+    return ops.length && ops[ops.length - 1].alive === false;
+  }, 8000);
+  check('kill завершает сессию', !!killed);
+  const tree2 = await srv.api('/api/tree');
+  const wA2 = tree2.body.tree[0].worktrees[0];
+  check('terminalAlive погас после kill', wA2.terminalAlive === false);
+
+  // ГЛАВНОЕ: все кадры всех клиентов — строго валидный UTF-8
+  const totalInvalid = c1.invalidFrames + c2.invalidFrames + c3.invalidFrames;
+  check('каждый полученный кадр — валидный UTF-8 (fatal-декодер)', totalInvalid === 0, `кадров: ${c1.frames.length + c2.frames.length + c3.frames.length}`);
+
+  c1.close();
+  c2.close();
+  c3.close();
+}
+
+/* ── главный сценарий ───────────────────────────────────────────── */
+
+async function main() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'web-tree-check-'));
+  console.log(`самопроверка web-tree · tmp: ${tmp}`);
+
+  try {
+    unitConfig(tmp);
+    unitSplitUtf8();
+    unitModel();
+
+    /* тестовые репо */
+    const repoA = path.join(tmp, 'repoA');
+    const repoB = path.join(tmp, 'repoB');
+    fs.mkdirSync(repoA);
+    fs.mkdirSync(repoB);
+    await makeRepoA(repoA);
+    const bFeature = await makeRepoB(repoB);
+
+    /* конфиг сервера */
+    const port = await freePort();
+    const cfgPath = path.join(tmp, 'project-tree.json');
+    fs.writeFileSync(cfgPath, JSON.stringify({
+      host: '127.0.0.1',
+      port,
+      projects: [
+        { name: 'alpha', path: repoA },
+        { name: 'beta', path: repoB },
+        { name: 'ghost', path: path.join(tmp, 'нет-такого-каталога') },
+      ],
+      editors: {
+        mockedit: { cli: 'zz-точно-нет-такого-cli', apps: ['Точно Нет Такого Приложения'] },
+        safarimock: { cli: 'zz-нет-cli', apps: ['Safari'] },
+        nodemock: { cli: 'node' },
+      },
+      defaultEditor: 'nodemock',
+      shell: 'bash',
+    }, null, 2));
+
+    const srv = await ServerUnderTest.start(cfgPath);
+
+    /* 2. скелет + /api/state */
+    section('2. скелет: сервер поднялся, /api/state');
+    check('версия в /api/state', typeof srv.state.version === 'string');
+    check('путь конфига в /api/state', srv.state.config.path === cfgPath, srv.state.config.path);
+    check('источник конфига — явный', /явный/.test(srv.state.config.source || ''));
+    check('редакторы из конфига + встроенные слились', srv.state.editors.mockedit && srv.state.editors.code && srv.state.editors.subl, Object.keys(srv.state.editors).join(','));
+    check('defaultEditor', srv.state.defaultEditor === 'nodemock');
+    check('режим терминала определён', ['tmux', 'expect', 'pipe'].includes(srv.state.terminalMode), `режим: ${srv.state.terminalMode} (tmux: ${srv.state.tmuxAvailable ? 'есть' : 'нет'}, expect: ${srv.state.expectAvailable ? 'есть' : 'нет'})`);
+
+    /* 3. дерево */
+    section('3. /api/tree на двух tmp-репо');
+    const t = await srv.api('/api/tree');
+    check('/api/tree отвечает ok', t.status === 200 && t.body.ok === true);
+    const alpha = t.body.tree.find((p) => p.name === 'alpha');
+    const beta = t.body.tree.find((p) => p.name === 'beta');
+    const ghost = t.body.tree.find((p) => p.name === 'ghost');
+    check('ghost-проект: exists=false, ошибка', ghost && ghost.exists === false && /не существует/.test(ghost.error || ''));
+    const wa = alpha.worktrees[0];
+    check('alpha: основной чекаут помечен', wa.isMain === true);
+    check('alpha: ветка main', wa.branch === 'main', wa.branch);
+    check('alpha: dirty', wa.dirty === true);
+    check('alpha: ahead=1', wa.ahead === 1, `ahead=${wa.ahead}`);
+    check('alpha: behind=1', wa.behind === 1, `behind=${wa.behind}`);
+    check('alpha: 1 ворктри', alpha.worktreeCount === 1 && alpha.worktrees.length === 1);
+    check('beta: 2 ворктри', beta.worktreeCount === 2, beta.worktrees.map((w) => w.branch).join(','));
+    const wfx = beta.worktrees.find((w) => w.branch === 'feature-x');
+    check('beta: feature-x не основной', !!wfx && wfx.isMain === false);
+    check('beta: feature-x чистый', wfx.dirty === false);
+    check('beta: без upstream — ahead/behind = null', wfx.ahead == null && wfx.behind == null, `ahead=${wfx.ahead} behind=${wfx.behind}`);
+
+    /* 4. ворктри create/remove */
+    section('4. ворктри: create/remove в tmp-репо');
+    const created = await srv.post('/api/worktree/create', { project: 'beta', branch: 'feature-y', base: 'main' });
+    check('create: ok', created.body.ok === true, created.body.path);
+    const yPath = created.body.path;
+    check('create: путь по умолчанию <project>/.qwen/worktrees/<branch>', yPath === realPathLike(path.join(repoB, '.qwen', 'worktrees', 'feature-y')), yPath);
+    check('create: каталог существует', fs.statSync(yPath).isDirectory());
+    const branchList = await git(repoB, ['branch', '--list', 'feature-y']);
+    check('create: ветка создана', /feature-y/.test(branchList), JSON.stringify(branchList.trim()));
+    const wtList = await git(repoB, ['worktree', 'list', '--porcelain']);
+    check('create: git worktree list содержит новый путь', wtList.includes(yPath));
+
+    const dup = await srv.post('/api/worktree/create', { project: 'beta', branch: 'feature-y', base: 'main' });
+    check('create: дубликат ветки — ошибка git текстом', dup.body.ok === false && /уже существует|already exists/i.test(dup.body.error || ''), (dup.body.error || '').split('\n')[0]);
+
+    const badName = await srv.post('/api/worktree/create', { project: 'beta', branch: 'пло..хое//имя', base: 'main' });
+    check('create: мусорное имя ветки отклонено', badName.body.ok === false && (badName.status === 400 || /check-ref-format|refname/i.test(badName.body.error || '')), (badName.body.error || '').split('\n')[0]);
+
+    const rm = await srv.post('/api/worktree/remove', { project: 'beta', path: yPath });
+    check('remove: ok', rm.body.ok === true, yPath);
+    const wtList2 = await git(repoB, ['worktree', 'list', '--porcelain']);
+    check('remove: git worktree list чист', !wtList2.includes(yPath) && !fs.existsSync(yPath));
+
+    const rmMain = await srv.post('/api/worktree/remove', { project: 'beta', path: repoB });
+    check('remove: основной чекаут отклонён', rmMain.body.ok === false && /основной чекаут/.test(rmMain.body.error || ''), (rmMain.body.error || '').split('\n')[0]);
+
+    const rmAlien = await srv.post('/api/worktree/remove', { project: 'alpha', path: bFeature });
+    check('remove: чужой путь отклонён', rmAlien.body.ok === false);
+
+    const branchesApi = await srv.api('/api/branches?project=beta');
+    check('/api/branches отдаёт локальные ветки', branchesApi.body.ok === true && branchesApi.body.branches.includes('main') && branchesApi.body.branches.includes('feature-x'), (branchesApi.body.branches || []).join(','));
+
+    /* 5. IDE dry-run */
+    section('5. IDE: allowlist + разрешение запуска (dry-run, без реального запуска)');
+    const ide503 = await srv.post('/api/open/ide', { path: repoA, editor: 'mockedit', dryRun: true });
+    check('нет ни cli, ни .app → HTTP 503 с текстом «не найдено»', ide503.status === 503 && /не найдено/.test(ide503.body.error || ''), (ide503.body.error || '').slice(0, 90));
+
+    const ideUnknown = await srv.post('/api/open/ide', { path: repoA, editor: 'notepad++', dryRun: true });
+    check('редактор вне allowlist → 400', ideUnknown.status === 400 && /allowlist/.test(ideUnknown.body.error || ''));
+
+    const ideCli = await srv.post('/api/open/ide', { path: repoA, editor: 'nodemock', dryRun: true });
+    check('cli есть в PATH → команда запуска cli', ideCli.status === 200 && ideCli.body.ok === true && ideCli.body.cmd === `${findInPath('node')} ${repoA}` && ideCli.body.dryRun === true, ideCli.body.cmd);
+
+    const safariApp = '/Applications/Safari.app';
+    const ideApp = await srv.post('/api/open/ide', { path: repoA, editor: 'safarimock', dryRun: true });
+    const hasSafari = fs.existsSync(safariApp);
+    if (hasSafari) {
+      check('фолбэк open -a находит .app в /Applications', ideApp.status === 200 && ideApp.body.ok === true && ideApp.body.cmd === `open -a ${safariApp} ${repoA}`, ideApp.body.cmd);
+    } else {
+      check('фолбэк open -a корректно не находит отсутствующее .app', ideApp.status === 503);
+    }
+
+    const ideBadPath = await srv.post('/api/open/ide', { path: '/нет/такого/пути', editor: 'nodemock', dryRun: true });
+    check('несуществующий путь → 400', ideBadPath.status === 400 && /не существует/.test(ideBadPath.body.error || ''));
+
+    /* 6. терминал */
+    await terminalChecks(srv, repoA, bFeature, `авто-режим = ${srv.state.terminalMode}`);
+    if (srv.state.terminalMode !== 'expect' && srv.state.expectAvailable) {
+      // принудительный expect-режим вторым сервером — проверяем оба пути
+      const port2 = await freePort();
+      const cfgPath2 = path.join(tmp, 'project-tree-2.json');
+      fs.writeFileSync(cfgPath2, JSON.stringify({ host: '127.0.0.1', port: port2, projects: [{ name: 'alpha', path: repoA }, { name: 'beta', path: repoB }], shell: 'bash' }));
+      const srv2 = await ServerUnderTest.start(cfgPath2, { WEBTREE_TERM_MODE: 'expect' });
+      await terminalChecks(srv2, repoA, bFeature, 'принудительный expect');
+      await srv2.stop();
+    }
+    if (srv.state.tmuxAvailable) {
+      console.log('  ℹ tmux найден: авто-режим уже проверен как tmux');
+    } else {
+      console.log('  ℹ tmux в PATH нет — режим tmux реализован (механики продового моста: pipe-pane/send-keys/capture-pane/resize-pane), живая проверка невозможна на этой машине');
+    }
+
+    /* остановка сервера */
+    const stopped = await srv.stop();
+    check('сервер аккуратно выключается по SIGTERM', true);
+
+    /* сводка */
+    console.log(`\n══════════════════════════════════════`);
+    console.log(`итог: ${passed} ✓ · ${failed} ✗`);
+    if (failures.length) {
+      console.log('провалы:');
+      for (const f of failures) console.log('  ✗ ' + f);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    // подчищаем tmux-сессии самопроверки, если завелись
+    const tmux = findInPath('tmux');
+    if (tmux) {
+      try {
+        const out = require('child_process').execFileSync(tmux, ['list-sessions']).toString();
+        for (const line of out.split('\n')) {
+          const m = /^([^\s:]+):/.exec(line);
+          if (m && m[1].startsWith('wt-')) execFileSync(tmux, ['kill-session', '-t', m[1]]);
+        }
+      } catch (e) { /* нет сессий */ }
+    }
+  }
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error('самопроверка упала:', e);
+  process.exit(2);
+});

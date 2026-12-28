@@ -1,0 +1,17 @@
+{
+  "host": "127.0.0.1",
+  "port": 7843,
+
+  "projects": [
+    { "name": "share", "path": "~/projects/share" },
+    { "name": "demo", "path": "~/projects/demo" }
+  ],
+
+  "editors": {
+    "code": { "cli": "code", "apps": ["Visual Studio Code"] },
+    "idea": { "cli": "idea", "apps": ["IntelliJ IDEA Ultimate", "IntelliJ IDEA CE", "IntelliJ IDEA"] },
+    "zed":  { "cli": "zed", "apps": ["Zed"] }
+  },
+  "defaultEditor": "code",
+  "shell": "zsh"
+}
