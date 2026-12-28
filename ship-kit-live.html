@@ -213,22 +213,25 @@ function put(y,x,ch){
   r[x]={c:ch,fg:T.fg,bg:T.bg,bo:T.bo};
   T.dirty=true;
 }
+var pend=""; // незавершённая ESC-последовательность с прошлого кадра — WS-кадры рвут поток где угодно
 function feed(s){
+  if(pend){s=pend+s;pend="";}
   var i=0,n=s.length;
   while(i<n){
     var ch=s[i];
     if(ch==="\x1b"){
-      if(i+1>=n)break;
+      if(i+1>=n){pend=s.slice(i);break;} // голый ESC в конце кадра — продолжение придёт следующим
       var nx=s[i+1];
       if(nx==="["){
         var j=i+2,params="";
         while(j<n&&!/[A-Za-z]/.test(s[j])){params+=s[j];j++;}
-        if(j>=n)break;
+        if(j>=n){pend=s.slice(i);break;} // CSI оборван границей кадров — отложить и дождаться
         var fin=s[j];i=j+1;
         csi(params,fin);
       }else if(nx==="]"){
         var k=i+2;
         while(k<n&&s[k]!=="\x07"&&!(s[k]==="\x1b"&&s[k+1]==="\\"))k++;
+        if(k>=n){pend=s.slice(i);break;} // OSC оборван
         i=(s[k]==="\x07")?k+1:k+2; // OSC (заголовок окна) — пропускаем
       }else{i+=2;} // прочие ESC — игнор
       continue;
@@ -239,7 +242,7 @@ function feed(s){
     if(ch==="\t"){T.cx=(Math.floor(T.cx/8)+1)*8;i++;continue;}
     put(T.cy,T.cx,ch);T.cx++;i++;
   }
-  if(T.rows.length>T.cy+1){T.rows.length=T.cy+1;} // TUI обычно не пишет ниже курсора
+  if(pend.length>4096)pend=""; // поток без финального байта — не копим бесконечно
   schedule();
 }
 function csi(params,fin){
