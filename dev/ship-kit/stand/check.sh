@@ -82,6 +82,38 @@ else
   fail=$((fail+1))
 fi
 
+# блок self-check: скрипт check-contour.sh на мини-проекте (без LLM)
+# мини-проект из поставки: движок + скрипт + settings.json + gates.json
+sc_dir="$(mktemp -d 2>/dev/null)"
+sc_ok=1
+if [ -n "$sc_dir" ]; then
+  mkdir -p "$sc_dir/.qwen/hooks" "$sc_dir/ship-kit" || sc_ok=0
+  cp "$HERE/../../../skills/ship-kit-setup/hooks/ship-kit-gate.py" "$sc_dir/.qwen/hooks/" 2>/dev/null || sc_ok=0
+  cp "$HERE/../../../skills/ship-kit-setup/hooks/check-contour.sh" "$sc_dir/.qwen/hooks/" 2>/dev/null || sc_ok=0
+  printf '%s' '{"hooks":{"PreToolUse":[{"matcher":"run_shell_command|mcp__.*","hooks":[{"type":"command","command":"\"$QWEN_PROJECT_DIR/.qwen/hooks/ship-kit-gate.py\"","name":"ship-kit-gate","timeout":10}]}]}}' > "$sc_dir/.qwen/settings.json" || sc_ok=0
+  printf '%s' '{"version":1,"classes":{"push":{"shell":["git push"]}},"target_branches":["main"]}' > "$sc_dir/ship-kit/ship-kit-gates.json" || sc_ok=0
+  printf '%s\n' '.qwen/hooks/' '.qwen/tmp/' > "$sc_dir/.gitignore" || sc_ok=0
+  if [ "$sc_ok" -eq 1 ]; then
+    sc_out="$(bash "$sc_dir/.qwen/hooks/check-contour.sh" 2>&1)"; sc_rc=$?
+    if [ "$sc_rc" -eq 0 ] && echo "$sc_out" | grep -q 'КОНТУР: ИСПРАВЕН' \
+       && ! echo "$sc_out" | grep -q '^FAIL'; then
+      echo "PASS self-check: check-contour.sh на мини-проекте — вердикт ИСПРАВЕН, exit 0"
+      pass=$((pass+1))
+    else
+      echo "FAIL self-check: скрипт на мини-проекте (rc=$sc_rc):"
+      echo "$sc_out" | grep -E '^(FAIL|ИТОГ|КОНТУР)' || true
+      fail=$((fail+1))
+    fi
+  else
+    echo "FAIL self-check: не удалось собрать мини-проект"
+    fail=$((fail+1))
+  fi
+  rm -rf "$sc_dir"
+else
+  echo "FAIL self-check: mktemp недоступен"
+  fail=$((fail+1))
+fi
+
 # блок фронтматтера: description закавычен (валидный YAML)
 bad_fm=""
 for f in "$HERE"/../../../skills/ship-kit*/SKILL.md; do
