@@ -296,6 +296,27 @@ class ServerUnderTest {
 
 /* ── секции ─────────────────────────────────────────────────────── */
 
+function unitWheelToBytes() {
+  section('7. юнит-тест wheelToBytes (alternate scroll: колесо → стрелки/SGR-мышь)');
+  const wt = require('./public/term-model').wheelToBytes;
+  const r1 = wt(36, 18, {});
+  check('36px = 2 строки → две стрелки вниз', r1.bytes === '\x1b[B\x1b[B' && r1.rest === 0, JSON.stringify(r1));
+  const r2 = wt(-90, 18, {});
+  check('-90px = 5 строк → пять стрелок вверх', r2.bytes === '\x1b[A'.repeat(5) && r2.rest === 0, JSON.stringify(r2.bytes));
+  const r3 = wt(17, 18, {});
+  check('17px < строка → 0 стрелок, остаток копится', r3.bytes === '' && r3.rest === 17, JSON.stringify(r3));
+  const rm = wt(108, 18, { sgrMouse: true }); // 6 строк
+  const mPress = (rm.bytes.match(/\x1b\[<65;1;M/g) || []).length;
+  const mRel = (rm.bytes.match(/\x1b\[<65;1;m/g) || []).length;
+  check('sgrMouse: SGR press+release на каждую строку', mPress === 6 && mRel === 6, JSON.stringify(rm.bytes));
+  const big = wt(10000, 18, {});
+  check('кап 6 стрелок на событие', (big.bytes.match(/\x1b\[B/g) || []).length === 6);
+  // аккумуляция мелких дельт вызывающим: остаток не теряется
+  let acc = 3, sent = 0;
+  for (let i = 0; i < 10; i++) { acc += 25; const r = wt(acc, 18, {}); sent += r.bytes.length; acc = r.rest; }
+  check('аккумулятор мелких дельт: ничего не теряется', sent > 0 && Math.abs(acc) < 18, `rest=${acc}`);
+}
+
 function unitModel() {
   section('7. юнит-тесты TermModel (ANSI-рендер)');
   {
@@ -554,6 +575,7 @@ async function main() {
     unitSplitUtf8();
     unitModel();
     unitShipKit(tmp);
+    unitWheelToBytes();
 
     /* тестовые репо */
     const repoA = path.join(tmp, 'repoA');

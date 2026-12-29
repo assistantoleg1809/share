@@ -197,12 +197,33 @@
       } else {
         global.addEventListener('resize', () => this._onPanelResize());
       }
-      // колесо/трекпад: вверх = чтение истории (автоскролл выключается, пока
-      // не вернёшься к нижнему краю); иначе спиннер ТUI возвращал бы вниз каждый кадр
+      // колесо/трекпад. Приоритеты: Shift = нативный скролл панели; Ctrl = браузеру;
+      // qwen-ТUI без переполнения (alternate scroll) = форвард стрелок в приложение
       this.body.addEventListener('wheel', (e) => {
-        if (e.deltaY < 0) this.stick = false;
-        else if (this.body.scrollTop + this.body.clientHeight >= this.body.scrollHeight - 60) this.stick = true;
-      }, { passive: true });
+        const conn = this.activeConn();
+        if (e.shiftKey || e.ctrlKey || !conn || !conn.alive || conn.kind !== 'qwen') {
+          if (e.deltaY < 0) this.stick = false;
+          else if (this.body.scrollTop + this.body.clientHeight >= this.body.scrollHeight - 60) this.stick = true;
+          return;
+        }
+        const b = this.view.body;
+        const hasOverflow = b.scrollHeight > b.clientHeight + 4;
+        if (hasOverflow) {
+          // скроллбэк есть: читаем его колесом (autscroll-линия сверху гасится)
+          if (e.deltaY < 0) this.stick = false;
+          return;
+        }
+        // ТUI вписан в панель — приложение владеет вертикалью: колесо = стрелки
+        e.preventDefault(); // passive:false — иначе Chrome тихо не применит
+        if (!conn.ws || conn.ws.readyState !== WebSocket.OPEN) return;
+        const lineH = this.view.lineH || 18;
+        const dm = e.deltaMode;
+        const dpx = e.deltaY * (dm === 1 ? lineH : dm === 2 ? lineH * 30 : 1);
+        conn.wheelAccPx = (conn.wheelAccPx || 0) + dpx;
+        const r = global.TermModel.wheelToBytes(conn.wheelAccPx, lineH, { sgrMouse: conn.model.sgrMouse });
+        conn.wheelAccPx = r.rest;
+        if (r.bytes) conn.ws.send(r.bytes);
+      }, { passive: false });
       this._updateCounters();
     },
 

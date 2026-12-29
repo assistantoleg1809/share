@@ -70,6 +70,11 @@
       this.savedCursor = null;
       this.savedScreen = null;   // alt screen (1049)
       this.cursorVisible = true;
+      // mouse-режимы, включённые приложением (跟踪 через CSI h/l):
+      // mouseTracking: 0/1000/1002/1003 · sgrMouse: 1006 · altScroll: 1007
+      this.mouseTracking = 0;
+      this.sgrMouse = false;
+      this.altScroll = false;
       this.version = 0;          // инкремент на мутациях — для рендера
     }
 
@@ -80,6 +85,9 @@
       this.pending = '';
       this.savedCursor = null;
       this.savedScreen = null;
+      this.mouseTracking = 0;
+      this.sgrMouse = false;
+      this.altScroll = false;
       this.version++;
     }
 
@@ -363,6 +371,12 @@
               }
             } else if (nRaw === 25) {
               this.cursorVisible = on;
+            } else if (nRaw === 1000 || nRaw === 1002 || nRaw === 1003) {
+              this.mouseTracking = on ? nRaw : 0; // приложение включило mouse-tracking
+            } else if (nRaw === 1006) {
+              this.sgrMouse = on; // SGR-кодирование мыши (ESC[<btn;x;y;M/m)
+            } else if (nRaw === 1007) {
+              this.altScroll = on; // alternate scroll: колесо = стрелки
             }
           }
           this.version++;
@@ -496,8 +510,27 @@
     return { type: 'ESC', ch: c1, end: i + 2 };
   }
 
+  /** Колесо → байты приложения (alternate scroll): аккумулированный сдвиг в px,
+   *  строка-шаг = lineH; при sgrMouse — SGR wheel-последовательности (кнопки 64/65),
+   *  иначе стрелки ESC[A/ESC[B. Возвращает {bytes, rest} — остаток аккумулятора. */
+  function wheelToBytes(accPx, lineH, opts) {
+    const step = Math.max(8, lineH || 18);
+    let n = Math.trunc(accPx / step);
+    n = Math.max(-6, Math.min(6, n));
+    const rest = accPx - n * step;
+    let bytes = '';
+    if (opts && opts.sgrMouse) {
+      const code = n < 0 ? 64 : 65;
+      for (let i = 0; i < Math.abs(n); i++) bytes += `\x1b[<${code};1;M\x1b[<${code};1;m`;
+    } else {
+      const arrow = n < 0 ? '\x1b[A' : '\x1b[B';
+      for (let i = 0; i < Math.abs(n); i++) bytes += arrow;
+    }
+    return { bytes, rest };
+  }
+
   global.TermModel = TermModel;
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { TermModel, matchEscape, PALETTE, sgrStyle };
+    module.exports = { TermModel, matchEscape, PALETTE, sgrStyle, wheelToBytes };
   }
 })(typeof window !== 'undefined' ? window : globalThis);
