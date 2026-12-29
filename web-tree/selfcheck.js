@@ -771,11 +771,16 @@ async function main() {
     const sc = twDry.body && twDry.body.scripts ? twDry.body.scripts : {};
     check('dryRun → 200 и три скрипта (list/focus/create)', twDry.status === 200 && twDry.body.ok === true && !!sc.list && !!sc.focus && !!sc.create, Object.keys(sc).join(','));
     check('list: перечисляет tty + custom title всех табов всех окон', sc.list.includes('(tty of t)') && sc.list.includes('(custom title of t)') && /repeat with t in tabs of w/.test(sc.list));
-    check('create shell: cd + маркер web-tree:: + возврат tty', sc.create.includes(`cd \\"${fs.realpathSync(repoA)}\\"`) && /web-tree::[0-9a-f]{10}/.test(sc.create) && /return \(tty of t\)/.test(sc.create));
+    check('create shell: cd + PID-файл + exec + маркер web-tree:: + возврат tty', sc.create.includes(`cd \\"${fs.realpathSync(repoA)}\\"`) && /echo \$\$ >/.test(sc.create) && /exec bash/.test(sc.create) && /web-tree::[0-9a-f]{10}/.test(sc.create) && /return \(tty of t\)/.test(sc.create));
+    check('create shell: PID-файл в web-tree-pid', sc.create.includes('web-tree-pid'));
     check('focus: поднимает окно и выбирает таб (только целые числа)', /set index of w to 1/.test(sc.focus) && /set selected tab of w to tab/.test(sc.focus));
     const twQwen = await srv.post('/api/open/terminal', { path: repoA, kind: 'qwen', dryRun: true });
     const qCreate = twQwen.body.scripts.create;
-    check('create qwen: маркер web-qwen:: (отдельный от shell) + cd && qwen-команда из конфига (тут bash)', /web-qwen::[0-9a-f]{10}/.test(qCreate) && !/web-tree::/.test(qCreate) && qCreate.includes(`cd \\"${fs.realpathSync(repoA)}\\" && bash`));
+    check('create qwen: маркер web-qwen:: (отдельный от shell) + exec qwen-команды (тут bash-подмена)', /web-qwen::[0-9a-f]{10}/.test(qCreate) && !/web-tree::/.test(qCreate) && /exec bash/.test(qCreate));
+    const twPid = twQwen.body.pidFile || '';
+    check('qwen: PID-файл отдельный от shell (ключ kind+хеш)', /web-tree-pid\/qwen-[0-9a-f]{10}\.pid$/.test(twPid), twPid);
+    const twNoBind = await require('./lib/terminal-window').findBinding('/нет/такого/ворктри', 'shell', 'bash');
+    check('findBinding: нет pidfile → null (без исключений)', twNoBind === null);
     const twBadKind = await srv.post('/api/open/terminal', { path: repoA, kind: 'vim', dryRun: true });
     check('неизвестный kind → 400', twBadKind.status === 400 && /shell или qwen/.test(twBadKind.body.error || ''));
     const twBad = await srv.post('/api/open/terminal', { path: '/нет/такого/пути', dryRun: true });

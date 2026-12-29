@@ -292,7 +292,7 @@ async function handleApi(req, res, url) {
         const target = realPath(expandHome(typeof body.path === 'string' ? body.path : ''));
         // cmdword — слово процесса для pgrep-валидации tty (shell: оболочка; qwen: его cli)
         const cmdword = kind === 'qwen' ? String(CFG.qwen || 'qwen').split(/\s+/)[0] : String(CFG.shell || 'bash');
-        const r = await openTerminalWindow({ path: target, kind, qwenCommand: CFG.qwen, cmdword, dryRun: body.dryRun === true });
+        const r = await openTerminalWindow({ path: target, kind, qwenCommand: CFG.qwen, shellCommand: CFG.shell, cmdword, dryRun: body.dryRun === true });
         return json(res, r.code, r.body);
       }
       const r = await openIde({ ...body, editors: CFG.editors, defaultEditor: CFG.defaultEditor });

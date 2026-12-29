@@ -3,23 +3,37 @@
  * terminal-window.js — нативные окна Terminal.app для ворктри (follow-up #11/#12)
  * и правило «один экземпляр программы на ворктри, повторный клик = переключение».
  *
- * Биндинг ворктри+программа→окно — ТРЁХСТУПЕНЧАТЫЙ, чтобы переживать то, что
- * qwen (ink) перезаписывает заголовок таба через OSC (симптом Олега 1.9: дубль):
- *   1. tty-биндинг: при создании таб возвращается вместе со своим tty — сервер
- *      хранит Map «kind|cwd → tty»; клик ищет таб ПО TTY (титул-независимо);
- *   2. custom title: маркер web-tree::/web-qwen::<хеш> — fallback, если tty
- *      из Map уже не существует (сервер перезапускали, tty-протух);
- *   3. иначе — новый таб (cd [+ qwen]) + маркер + запомнить tty.
- * Привязка переживает рестарт сервера только через custom title (Map в памяти);
- * мёртвый qwen-процесс = легитимно «новый экземпляр».
+ * Биндинг ворктри+программа→окно — через PID-ФАЙЛ (1.10.2, живой фидбек Олега:
+ * маркер в custom title умирал — qwen перезаписывает заголовок таба через OSC 0
+ * на каждый ре-рендер, и дубль возвращался; pgrep/lsof-валидация промахивалась
+ * на дочерних процессах). Механика:
+ *   создать:  `cd "ворктри" && echo $$ > <pidfile> && exec qwen` — PID оболочки
+ *             после exec = PID программы, файл пишется ДО запуска;
+ *   клик:     pidfile → процесс жив? (kill -0) → его tty (ps -o tty=) →
+ *             этот tty есть среди табов Terminal? → фокус таба;
+ *   иначе:    новый таб (создать + маркер web-qwen::/web-tree:: для глаз).
+ * PID-файл на диске → привязка переживает рестарт сервера; процесс умер
+ * (qwen exit / окно закрыли) → честно «новый экземпляр». Ступень pgrep/lsof
+ * по всем табам осталась fallback'ом на случай потери pidfile.
  *
  * osascript при первом вызове попросит разовое разрешение «управлять
  * Terminal.app» (TCC) — отказ = честная 503 и фолбэк на панель.
  */
 const { execFile } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { sha1hex, isDirectory } = require('./util');
 
-const ttyBindings = new Map(); // 'kind|/abs/cwd' → '/dev/ttys00N' — fast-path, валидируется перед фокусом
+const PID_DIR = path.join(os.tmpdir(), 'web-tree-pid');
+
+function ensurePidDir() {
+  try { fs.mkdirSync(PID_DIR, { recursive: true }); } catch { /* ignore */ }
+}
+
+function pidFileFor(cwd, kind) {
+  return path.join(PID_DIR, `${kind}-${sha1hex(String(cwd)).slice(0, 10)}.pid`);
+}
 
 function markerFor(cwd, kind = 'shell') {
   const prefix = kind === 'qwen' ? 'web-qwen::' : 'web-tree::';
@@ -55,12 +69,14 @@ function focusScript(wid, tidx) {
   ].join('\n');
 }
 
-/** Создать таб: cd [+ && qwen] + маркер; возвращает tty нового таба. */
-function createScript(cwd, { kind = 'shell', qwenCommand = 'qwen' } = {}) {
+/** Создать таб: cd → записать PID оболочки → exec программа (PID сохраняется);
+ *  маркер — для глаз человека; возвращает tty нового таба. */
+function createScript(cwd, { kind = 'shell', qwenCommand = 'qwen', shellCommand = 'bash' } = {}) {
   const marker = markerFor(cwd, kind);
   const p = String(cwd).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  const qwen = String(qwenCommand || 'qwen').replace(/["\\]/g, '');
-  const command = kind === 'qwen' ? `cd \\"${p}\\" && ${qwen}` : `cd \\"${p}\\"`;
+  const pidFile = pidFileFor(cwd, kind).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const prog = (kind === 'qwen' ? String(qwenCommand || 'qwen') : String(shellCommand || 'bash')).replace(/["\\]/g, '');
+  const command = `cd \\"${p}\\" && echo $$ > \\"${pidFile}\\" && exec ${prog}`;
   return [
     'tell application "Terminal"',
     `  set t to do script "${command}"`,
@@ -91,10 +107,36 @@ function parseTabs(out) {
   return rows;
 }
 
-/** На этом tty живёт процесс нашей команды И его cwd == ворктри?
- *  Вердикт агента #13: tty-номера переиспользуются системой — без pgrep+lsof
- *  фокус уедет в чужое окно. pgrep -f (полная командная строка: qwen — это
- *  node-процесс с именем 'node'), cwd — через lsof. */
+/** Живой bиндинг из pidfile: {tty, pid, cmd} или null.
+ *  Процесс жив = kill -0; его tty и командная строка — через ps (сервер работает
+ *  без песочницы). cmdword в командной строке — страховка от переиспользования
+ *  PID системой: чужой процесс с тем же PID → биндинг не наш. */
+function findBinding(cwd, kind, cmdword) {
+  ensurePidDir();
+  const file = pidFileFor(cwd, kind);
+  let pid = 0;
+  try { pid = parseInt(fs.readFileSync(file, 'utf8').trim(), 10) || 0; } catch { return Promise.resolve(null); }
+  if (!pid) return Promise.resolve(null);
+  let alive = true;
+  try { process.kill(pid, 0); } catch { alive = false; }
+  if (!alive) {
+    try { fs.unlinkSync(file); } catch { /* ignore */ }
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    execFile('/bin/ps', ['-o', 'tty=,command=', '-p', String(pid)], { timeout: 5000 }, (err, stdout) => {
+      if (err) return resolve(null);
+      const out = String(stdout || '').trim();
+      if (!out) { try { fs.unlinkSync(file); } catch { /* ignore */ } return resolve(null); }
+      const tty = out.split(/\s+/)[0] || '';
+      const cmd = out.slice(tty.length).trim();
+      if (/^ttys\d+$/.test(tty) && (!cmdword || cmd.includes(cmdword))) resolve({ tty: '/dev/' + tty, pid, cmd });
+      else { try { fs.unlinkSync(file); } catch { /* ignore */ } resolve(null); }
+    });
+  });
+}
+
+/** Fallback-ступень: на этом tty живёт процесс нашей команды И его cwd == ворктри? */
 function processOnTty(tty, cmdword, dir) {
   const shortTty = String(tty).replace(/^\/dev\//, '');
   if (!/^ttys\d+$/.test(shortTty)) return Promise.resolve(false);
@@ -117,13 +159,16 @@ function processOnTty(tty, cmdword, dir) {
   });
 }
 
+function logDecision(msg) {
+  console.log('[term-window]', msg);
+}
+
 /**
  * Открыть/переключить нативное окно Terminal.app для ворктри.
- * @param {{path:string, kind?:'shell'|'qwen', qwenCommand?:string, cmdword?:string, dryRun?:boolean}} opts
- *   cmdword — слово процесса для pgrep-валидации (shell: CFG.shell; qwen: первое
- *   слово CFG.qwen). dryRun возвращает все три скрипта без запуска osascript.
+ * @param {{path:string, kind?:'shell'|'qwen', qwenCommand?:string, shellCommand?:string,
+ *          cmdword?:string, dryRun?:boolean}} opts — dryRun возвращает скрипты.
  */
-async function openTerminalWindow({ path: dir, kind = 'shell', qwenCommand = 'qwen', cmdword = 'qwen', dryRun = false } = {}) {
+async function openTerminalWindow({ path: dir, kind = 'shell', qwenCommand = 'qwen', shellCommand = 'bash', cmdword = '', dryRun = false } = {}) {
   if (!dir || !isDirectory(dir)) {
     return { code: 400, body: { ok: false, error: 'не каталог: ' + (dir || '(пусто)') } };
   }
@@ -133,11 +178,13 @@ async function openTerminalWindow({ path: dir, kind = 'shell', qwenCommand = 'qw
   if (kind !== 'shell' && kind !== 'qwen') {
     return { code: 400, body: { ok: false, error: 'kind — shell или qwen' } };
   }
-  const create = createScript(dir, { kind, qwenCommand });
+  ensurePidDir();
+  const marker = markerFor(dir, kind);
+  const create = createScript(dir, { kind, qwenCommand, shellCommand });
   const list = listScript();
   const focus = focusScript('WINDOW_ID', 'TAB_INDEX'); // пример для dryRun
   if (dryRun) {
-    return { code: 200, body: { ok: true, action: 'dry-run', scripts: { list, focus, create } } };
+    return { code: 200, body: { ok: true, action: 'dry-run', scripts: { list, focus, create }, pidFile: pidFileFor(dir, kind) } };
   }
 
   const listed = await runOsascript(list);
@@ -145,40 +192,37 @@ async function openTerminalWindow({ path: dir, kind = 'shell', qwenCommand = 'qw
     return { code: 503, body: { ok: false, error: 'osascript: ' + listed.error + ' — при первом запросе разрешите управление Terminal.app' } };
   }
   const tabs = parseTabs(listed.out);
-  const key = kind + '|' + dir;
+  if (tabs.length === 0) logDecision(`${kind} ${dir}: табов Terminal нет — создаю окно`);
 
-  // ступень 1: fast-path по tty из Map — с ОБЯЗАТЕЛЬНОЙ валидацией, что на этом
-  // tty живёт наш процесс в нашем ворктри (tty-номера переиспользуются системой,
-  // вердикт агента #13); протух — стираем и ищем честным сканом
-  const boundTty = ttyBindings.get(key);
-  if (boundTty) {
-    const t = tabs.find((x) => x.tty === boundTty);
-    if (t && await processOnTty(boundTty, cmdword, dir)) {
+  // ступень 1: PID-биндинг — процесс жив и его tty есть среди табов Terminal
+  const binding = await findBinding(dir, kind, cmdword);
+  if (binding) {
+    const t = tabs.find((x) => x.tty === binding.tty);
+    if (t) {
       const focused = await runOsascript(focusScript(parseInt(t.wid, 10), parseInt(t.tidx, 10)));
       if (!focused.ok) return { code: 503, body: { ok: false, error: 'osascript: ' + focused.error } };
+      logDecision(`${kind} ${dir}: фокус существующего окна (tty ${binding.tty}, pid ${binding.pid})`);
       return { code: 200, body: { ok: true, action: 'switched' } };
     }
-    ttyBindings.delete(key);
+    logDecision(`${kind} ${dir}: процесс жив (pid ${binding.pid}, tty ${binding.tty}), но таба в Terminal нет — создаю окно`);
   }
-  // ступень 2: stateless-скан — живой процесс нашей команды в нашем cwd среди
-  // всех табов (переживает рестарт сервера: не зависит ни от Map, ни от титулов)
+  // ступень 2 (fallback): pidfile потерян (чистили tmp) — ищем живой процесс
+  // команды в cwd по всем табам через pgrep+lsof
   for (const t of tabs) {
     if (await processOnTty(t.tty, cmdword, dir)) {
       const focused = await runOsascript(focusScript(parseInt(t.wid, 10), parseInt(t.tidx, 10)));
       if (!focused.ok) return { code: 503, body: { ok: false, error: 'osascript: ' + focused.error } };
-      ttyBindings.set(key, t.tty);
+      logDecision(`${kind} ${dir}: нашёл живой процесс по скану (tty ${t.tty}) — фокус`);
       return { code: 200, body: { ok: true, action: 'switched' } };
     }
   }
-  // ступень 3: живого экземпляра нет — создаём и запоминаем его tty
+  // ступень 3: живого экземпляра нет — создаём
   const created = await runOsascript(create);
   if (!created.ok) {
     return { code: 503, body: { ok: false, error: 'osascript: ' + created.error + ' — при первом запросе разрешите управление Terminal.app' } };
   }
-  const m = created.out.match(/\/dev\/ttys\d+/);
-  if (m) ttyBindings.set(key, m[0]);
-  else ttyBindings.delete(key);
+  logDecision(`${kind} ${dir}: создал окно (tty ${created.out || '?'}, маркер ${marker})`);
   return { code: 200, body: { ok: true, action: 'opened' } };
 }
 
-module.exports = { markerFor, buildScript: createScript, listScript, focusScript, openTerminalWindow, ttyBindings };
+module.exports = { markerFor, buildScript: createScript, listScript, focusScript, findBinding, pidFileFor, openTerminalWindow };
