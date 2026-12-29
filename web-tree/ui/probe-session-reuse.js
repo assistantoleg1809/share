@@ -37,6 +37,7 @@ async function main() {
     defaultEditor: 'zed',
     shell: 'bash',
     qwen: 'bash',
+    terminalWindow: false, // кнопка терминала = панель (без osascript из пробы)
   }, null, 2));
   const server = spawn(process.execPath, [path.join(ROOT, 'server.js'), '--config', cfgPath], { stdio: ['ignore', 'pipe', 'pipe'] });
   const url = `http://127.0.0.1:${port}/`;

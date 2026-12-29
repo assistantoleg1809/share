@@ -8,7 +8,7 @@
 
   const POLL_MS = 4000;
   const BASE_FONT = 14;
-  const CLIENT_VERSION = '1.7.0'; // синхронно с package.json; selfcheck сверяет с сервером
+  const CLIENT_VERSION = '1.8.0'; // синхронно с package.json; selfcheck сверяет с сервером
   const RELOAD_KEY = 'webtree.autoreload'; // loop-guard автообновления вкладки
 
   async function api(path, opts) {
@@ -458,12 +458,12 @@
       actions.appendChild(editorsRow);
 
       const row2 = el('div', 'row');
-      // главная кнопка — идемпотентная (follow-up #10, запрос Олега «новый
-      // терминал не открывать, если уже открыт»): при живой сессии любого
-      // kind — подключение к ней; рестарт — только ⟳ или подтверждение ниже
+      // главная кнопка — нативное окно Terminal.app (follow-up #11, выбор Олега):
+      // открытие с привязкой ворктри→окно (повторный клик = фокус того же окна,
+      // дубликатов нет); недоступно — фолбэк на панель. Qwen — панель (ниже)
       const termBtn = el('button', 'btn', w.terminalAlive ? '⌨ терминал проекта (живой)' : '⌨ терминал проекта');
-      termBtn.title = 'если терминал/Qwen этого ворктри уже открыт — подключит к нему, нового не создаст. Рестарт — «⟳» в панели терминала';
-      termBtn.addEventListener('click', () => global.TermUI.openTermProject(w.path, w.terminalAlive));
+      termBtn.title = 'открывает окно Terminal.app в этом ворктри; повторный клик переключает на то же окно (новое не создаётся). Qwen-сессии — в панели ниже';
+      termBtn.addEventListener('click', () => this.openTerminalProject(w));
       row2.appendChild(termBtn);
 
       // Qwen-сессия: та же WS-механика /term, но команда запуска — qwen (ключ qwen в конфиге)
@@ -518,6 +518,26 @@
         kind === 'qwen' ? 'Запустить Qwen-сессию' : 'Запустить терминал'
       );
       if (ok) global.TermUI.open(w.path, kind);
+    },
+
+    /** «⌨ терминал проекта» → нативное окно Terminal.app с привязкой
+     *  ворктри→окно (повторный клик = фокус). Недоступно (выключено/ошибка
+     *  osascript/не macOS) — фолбэк на панель, как работало раньше. */
+    async openTerminalProject(w) {
+      if (this.state && this.state.terminalWindow === false) {
+        return global.TermUI.openTermProject(w.path, w.terminalAlive);
+      }
+      try {
+        const r = await post('/api/open/terminal', { path: w.path });
+        if (r.status === 200 && r.body && r.body.ok) {
+          this.toast(r.body.action === 'switched' ? 'терминал проекта: переключил существующее окно' : 'терминал проекта: открыл окно Terminal', 'ok');
+          return;
+        }
+        this.toast(`нативное окно недоступно (${(r.body && r.body.error) || 'HTTP ' + r.status}) — открыл панель`, 'err');
+      } catch (e) {
+        this.toast(`нативное окно недоступно (${e.message}) — открыл панель`, 'err');
+      }
+      global.TermUI.openTermProject(w.path, w.terminalAlive);
     },
 
     /** Диалог подтверждения (modal-root): промис boolean. */

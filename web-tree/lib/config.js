@@ -69,6 +69,7 @@ function loadConfig(opts = {}) {
     shell: defaultShell(),
     qwen: 'qwen',
     qwenRowsMultiplier: 1,
+    terminalWindow: process.platform === 'darwin', // «⌨ терминал проекта» = окно Terminal.app
   };
 
   if (raw == null) {
@@ -107,6 +108,7 @@ function loadConfig(opts = {}) {
     shell: cfg.shell,
     qwen: cfg.qwen,
     qwenRowsMultiplier: cfg.qwenRowsMultiplier,
+    terminalWindow: cfg.terminalWindow,
     configPath: file,
     source,
     warnings,
@@ -145,6 +147,10 @@ function applyParsed(cfg, parsed, warnings) {
     else warnings.push(`qwenRowsMultiplier=${JSON.stringify(parsed.qwenRowsMultiplier)} — нужно целое 1..4, используется ${cfg.qwenRowsMultiplier}`);
   }
   if (typeof parsed.shell === 'string' && parsed.shell.trim()) cfg.shell = parsed.shell.trim();
+  if (parsed.terminalWindow !== undefined) {
+    if (typeof parsed.terminalWindow === 'boolean') cfg.terminalWindow = parsed.terminalWindow;
+    else warnings.push(`terminalWindow=${JSON.stringify(parsed.terminalWindow)} — не boolean, проигнорирован`);
+  }
   if (parsed.qwen !== undefined) {
     if (typeof parsed.qwen === 'string' && parsed.qwen.trim()) {
       // команда без кавычек/метасимволов shell — каждое слово попадает в expect/tmux-скрипт

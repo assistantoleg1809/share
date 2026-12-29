@@ -472,6 +472,7 @@ function unitConfig(tmp) {
   const cfg1 = loadConfig({ explicitPath: ok });
   check('валидный конфиг читается', cfg1.projects.length === 1 && cfg1.projects[0].path === path.join(os.homedir(), 'some/path'));
   check('редакторы сливаются по ключам', cfg1.editors.code.cli === 'code-insiders' && !!cfg1.editors.subl && !!cfg1.editors.idea, Object.keys(cfg1.editors).join(','));
+  check('terminalWindow: дефолт true на macOS (false на иных ОС)', process.platform !== 'darwin' || cfg1.terminalWindow === true, String(cfg1.terminalWindow));
   check('свой редактор добавляется', cfg1.editors.myed && cfg1.editors.myed.apps[0] === 'Y');
   check('defaultEditor из конфига', cfg1.defaultEditor === 'myed');
   check('shell из конфига', cfg1.shell === 'bash');
@@ -770,6 +771,18 @@ async function main() {
 
     const ideBadPath = await srv.post('/api/open/ide', { path: '/нет/такого/пути', editor: 'nodemock', dryRun: true });
     check('несуществующий путь → 400', ideBadPath.status === 400 && /не существует/.test(ideBadPath.body.error || ''));
+
+    /* 5c. Нативное окно Terminal.app (follow-up #11) — dry-run, без osascript */
+    section('5c. /api/open/terminal: dry-run скрипта привязки ворктри→окно');
+    const twDry = await srv.post('/api/open/terminal', { path: repoA, dryRun: true });
+    const twScript = twDry.body && twDry.body.script ? twDry.body.script : '';
+    check('/api/open/terminal dryRun → 200 и скрипт', twDry.status === 200 && twDry.body.ok === true && twScript.length > 100, twDry.body.action);
+    check('скрипт: скан окон по маркеру web-tree:: + фокус (switched)', /custom title of selected tab of w is "web-tree::[0-9a-f]{10}"/.test(twScript) && /return "switched"/.test(twScript));
+    check('скрипт: новое окно cd в ворктри + маркер (opened)', twScript.includes(`cd \\"${fs.realpathSync(repoA)}\\"`) && /set custom title of t to/.test(twScript) && /return "opened"/.test(twScript));
+    const twBad = await srv.post('/api/open/terminal', { path: '/нет/такого/пути', dryRun: true });
+    check('несуществующий путь → 400', twBad.status === 400 && /не каталог/.test(twBad.body.error || ''));
+    const twUnit = require('./lib/terminal-window');
+    check('lib/terminal-window: markerFor детерминирован', twUnit.markerFor(repoA) === twUnit.markerFor(repoA) && /^web-tree::[0-9a-f]{10}$/.test(twUnit.markerFor(repoA)), twUnit.markerFor(repoA));
 
     /* 5b. Ф3: настройка с агентом */
     section('5b. «Настроить с агентом»: /agent-setup-prompt');

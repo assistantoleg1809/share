@@ -24,6 +24,7 @@ const { URL } = require('url');
 const { loadConfig, ConfigError } = require('./lib/config');
 const gitApi = require('./lib/git');
 const { openIde } = require('./lib/ide');
+const { openTerminalWindow } = require('./lib/terminal-window');
 const { TerminalManager } = require('./lib/terminal');
 const { scanShipKit } = require('./lib/shipkit');
 const wsLib = require('./lib/ws');
@@ -277,6 +278,7 @@ async function handleApi(req, res, url) {
         defaultEditor: CFG.defaultEditor,
         shell: CFG.shell,
         qwen: { command: TERM.qwenCommand, available: TERM.isQwenAvailable(), rowsMultiplier: TERM.qwenRowsMultiplier },
+        terminalWindow: CFG.terminalWindow,
         terminalMode: TERM.mode,
         tmuxAvailable: !!TERM.tmuxPath,
         expectAvailable: !!TERM.expectPath,
@@ -295,11 +297,19 @@ async function handleApi(req, res, url) {
       if (!r.ok) return json(res, 200, { ok: false, error: r.error });
       return json(res, 200, { ok: true, branches: r.branches });
     }
-    if (req.method === 'POST' && (p === '/api/worktree/create' || p === '/api/worktree/remove' || p === '/api/open/ide')) {
+    if (req.method === 'POST' && (p === '/api/worktree/create' || p === '/api/worktree/remove' || p === '/api/open/ide' || p === '/api/open/terminal')) {
       let body;
       try { body = await readBody(req); } catch (e) { return json(res, 400, { ok: false, error: e.message }); }
       if (p === '/api/worktree/create') { const r = await handleCreate(body); return json(res, r.code, r.body); }
       if (p === '/api/worktree/remove') { const r = await handleRemove(body); return json(res, r.code, r.body); }
+      if (p === '/api/open/terminal') {
+        // нативное окно Terminal.app для ворктри (follow-up #11); выключается
+        // ключом terminalWindow:false — кнопка тогда работает через панель
+        if (!CFG.terminalWindow) return json(res, 503, { ok: false, error: 'выключено: terminalWindow:false в конфиге' });
+        const target = realPath(expandHome(typeof body.path === 'string' ? body.path : ''));
+        const r = await openTerminalWindow({ path: target, dryRun: body.dryRun === true });
+        return json(res, r.code, r.body);
+      }
       const r = await openIde({ ...body, editors: CFG.editors, defaultEditor: CFG.defaultEditor });
       return json(res, r.code, r.body);
     }

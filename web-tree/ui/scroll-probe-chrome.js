@@ -55,6 +55,7 @@ function serverConfig(port, qwenCmd) {
     defaultEditor: 'zed',
     shell: 'bash',
     qwen: qwenCmd,
+    terminalWindow: false, // кнопка терминала = панель (без osascript из пробы)
   };
 }
 
