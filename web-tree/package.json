@@ -1,6 +1,6 @@
 {
   "name": "web-tree",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Веб-диспетчерская «дерево проектов → git worktree» на Node stdlib",
   "devDependencies": {

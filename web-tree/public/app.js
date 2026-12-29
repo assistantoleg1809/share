@@ -8,7 +8,7 @@
 
   const POLL_MS = 4000;
   const BASE_FONT = 14;
-  const CLIENT_VERSION = '1.3.0'; // синхронно с package.json; selfcheck сверяет с сервером
+  const CLIENT_VERSION = '1.4.0'; // синхронно с package.json; selfcheck сверяет с сервером
 
   async function api(path, opts) {
     const res = await fetch(path, opts);
