@@ -68,6 +68,7 @@ function loadConfig(opts = {}) {
     defaultEditor: 'code',
     shell: defaultShell(),
     qwen: 'qwen',
+    qwenRowsMultiplier: 1,
   };
 
   if (raw == null) {
@@ -105,6 +106,7 @@ function loadConfig(opts = {}) {
     defaultEditor,
     shell: cfg.shell,
     qwen: cfg.qwen,
+    qwenRowsMultiplier: cfg.qwenRowsMultiplier,
     configPath: file,
     source,
     warnings,
@@ -137,6 +139,11 @@ function applyParsed(cfg, parsed, warnings) {
     else warnings.push('editors — не объект, проигнорирован');
   }
   if (typeof parsed.defaultEditor === 'string' && parsed.defaultEditor.trim()) cfg.defaultEditor = parsed.defaultEditor.trim();
+  if (parsed.qwenRowsMultiplier !== undefined) {
+    const m = parseInt(parsed.qwenRowsMultiplier, 10);
+    if (Number.isInteger(m) && m >= 1 && m <= 4) cfg.qwenRowsMultiplier = m;
+    else warnings.push(`qwenRowsMultiplier=${JSON.stringify(parsed.qwenRowsMultiplier)} — нужно целое 1..4, используется ${cfg.qwenRowsMultiplier}`);
+  }
   if (typeof parsed.shell === 'string' && parsed.shell.trim()) cfg.shell = parsed.shell.trim();
   if (parsed.qwen !== undefined) {
     if (typeof parsed.qwen === 'string' && parsed.qwen.trim()) {

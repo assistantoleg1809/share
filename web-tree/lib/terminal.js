@@ -93,6 +93,11 @@ class TermSession {
     this.mode = mgr.mode;
     this.cols = clampInt(size.cols, 80, 10, 500);
     this.rows = clampInt(size.rows, 24, 4, 300);
+    // qwen-сессии: PTY выше панели (qwenRowsMultiplier) — чат-ТUI рисует больше
+    // строк переписки; инпут остаётся внизу кадра, хвост уходит в скроллбэк панели
+    if (this.kind === 'qwen' && this.mgr.qwenRowsMultiplier > 1) {
+      this.rows = clampInt(this.rows * this.mgr.qwenRowsMultiplier, 24, 4, 300);
+    }
     this.clients = new Set();
     this.alive = false;
     this.deadReason = null;
@@ -300,7 +305,7 @@ class TermSession {
       this.clients.delete(ws);
       if (this.clients.size === 0) this.mgr._scheduleReap(this);
     });
-    ws.on('text', (str) => { this._clientFrame(str); });
+    ws.on('text', (str) => { this._clientFrame(str, ws); });
     ws.sendOp({ op: 'hello', mode: this.mode, kind: this.kind, cwd: this.cwd, cols: this.cols, rows: this.rows, alive: this.alive });
     // если сессия умерла ДО подключения (например, cli qwen не найден) — причину
     // клиент должен получить, а не молчание
@@ -393,8 +398,15 @@ class TermSession {
     await this.mgr.tmux(['resize-pane', '-t', this.tmuxName, '-x', String(this.cols), '-y', String(this.rows)]);
   }
 
+  /** Догрузка истории из буфера tmux-панели (только tmux-режим). */
+  async loadHistory(lines) {
+    if (this.mode !== 'tmux') return null;
+    const r = await this.mgr.tmux(['capture-pane', '-p', '-t', this.tmuxName, '-S', '-' + clampInt(lines, 200, 100, 5000)]);
+    return r.ok ? r.stdout : null;
+  }
+
   /** Клиентский кадр: JSON с op — управление, остальное — ввод. */
-  _clientFrame(str) {
+  _clientFrame(str, ws) {
     if (str.charCodeAt(0) === 0x7b) {
       try {
         const o = JSON.parse(str);
@@ -412,6 +424,13 @@ class TermSession {
             return;
           }
           if (o.op === 'kill') { this.kill().catch(() => {}); return; }
+          if (o.op === 'history') {
+            // догрузка истории (tmux: capture-pane глубже); expect — честно «нет»
+            this.loadHistory(o.lines).then((text) => {
+              ws.sendOp({ op: 'history', text: text == null ? '' : text, unsupported: text == null });
+            }).catch(() => {});
+            return;
+          }
           return; // неизвестный op — игнорируем, в ввод не отдаём
         }
       } catch { /* не JSON — упадём в ввод */ }
@@ -492,6 +511,9 @@ class TerminalManager {
     this.shell = opts.shell;
     this.qwenCommand = String(opts.qwen || 'qwen').trim() || 'qwen';
     this.qwenArgv = this.qwenCommand.split(/\s+/).filter(Boolean);
+    // множитель высоты PTY для qwen-сессий: чат-ТUI рисует больше строк переписки
+    // (эксперимент «вариант B» из консультации — проверить на живом qwen)
+    this.qwenRowsMultiplier = clampInt(opts.qwenRowsMultiplier, 1, 1, 4);
     this.tmuxPath = findInPath('tmux');
     this.expectPath = findInPath('expect');
     const forced = String(process.env.WEBTREE_TERM_MODE || (opts.modeOverride || '')).toLowerCase();

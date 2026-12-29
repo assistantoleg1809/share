@@ -61,7 +61,7 @@ try {
 if (ARG.port) CFG.port = clampInt(ARG.port, CFG.port, 0, 65535);
 if (ARG.host && typeof ARG.host === 'string') CFG.host = ARG.host;
 
-const TERM = new TerminalManager({ shell: CFG.shell, qwen: CFG.qwen });
+const TERM = new TerminalManager({ shell: CFG.shell, qwen: CFG.qwen, qwenRowsMultiplier: CFG.qwenRowsMultiplier });
 
 /* ── дерево ──────────────────────────────────────────────────────── */
 
@@ -265,7 +265,7 @@ async function handleApi(req, res, url) {
         editors: CFG.editors,
         defaultEditor: CFG.defaultEditor,
         shell: CFG.shell,
-        qwen: { command: TERM.qwenCommand, available: TERM.isQwenAvailable() },
+        qwen: { command: TERM.qwenCommand, available: TERM.isQwenAvailable(), rowsMultiplier: TERM.qwenRowsMultiplier },
         terminalMode: TERM.mode,
         tmuxAvailable: !!TERM.tmuxPath,
         expectAvailable: !!TERM.expectPath,

@@ -406,6 +406,7 @@ function unitConfig(tmp) {
     editors: { code: { cli: 'code-insiders' }, myed: { cli: 'x', apps: ['Y'] } },
     defaultEditor: 'myed',
     shell: 'bash',
+    qwenRowsMultiplier: 3,
   }));
   const cfg1 = loadConfig({ explicitPath: ok });
   check('валидный конфиг читается', cfg1.projects.length === 1 && cfg1.projects[0].path === path.join(os.homedir(), 'some/path'));
@@ -413,6 +414,12 @@ function unitConfig(tmp) {
   check('свой редактор добавляется', cfg1.editors.myed && cfg1.editors.myed.apps[0] === 'Y');
   check('defaultEditor из конфига', cfg1.defaultEditor === 'myed');
   check('shell из конфига', cfg1.shell === 'bash');
+  check('qwenRowsMultiplier из конфига', cfg1.qwenRowsMultiplier === 3);
+
+  const badMult = path.join(tmp, 'bad-mult.json');
+  fs.writeFileSync(badMult, JSON.stringify({ qwenRowsMultiplier: 9 }));
+  const cfgM = loadConfig({ explicitPath: badMult });
+  check('qwenRowsMultiplier вне 1..4 → предупреждение и 1', cfgM.qwenRowsMultiplier === 1 && cfgM.warnings.some((w) => /qwenRowsMultiplier/.test(w)));
 
   const autoDir = path.join(tmp, 'autodir');
   fs.mkdirSync(autoDir, { recursive: true });
@@ -576,6 +583,7 @@ async function main() {
       defaultEditor: 'nodemock',
       shell: 'bash',
       qwen: 'bash', // подмена команды qwen для echo-пробы (живой qwen не запускаем)
+      qwenRowsMultiplier: 2,
     }, null, 2));
 
     const srv = await ServerUnderTest.start(cfgPath);
@@ -588,6 +596,7 @@ async function main() {
     check('редакторы из конфига + встроенные слились', srv.state.editors.mockedit && srv.state.editors.code && srv.state.editors.subl, Object.keys(srv.state.editors).join(','));
     check('defaultEditor', srv.state.defaultEditor === 'nodemock');
     check('state.qwen: команда из конфига, cli доступен', srv.state.qwen && srv.state.qwen.command === 'bash' && srv.state.qwen.available === true, JSON.stringify(srv.state.qwen));
+    check('state.qwen: rowsMultiplier из конфига', srv.state.qwen && srv.state.qwen.rowsMultiplier === 2, JSON.stringify(srv.state.qwen && srv.state.qwen.rowsMultiplier));
     check('режим терминала определён', ['tmux', 'expect', 'pipe'].includes(srv.state.terminalMode), `режим: ${srv.state.terminalMode} (tmux: ${srv.state.tmuxAvailable ? 'есть' : 'нет'}, expect: ${srv.state.expectAvailable ? 'есть' : 'нет'})`);
 
     /* 3. дерево */
@@ -704,6 +713,10 @@ async function main() {
       cs.send('echo SHELL_OK\r');
       const echoS = await waitUntil(() => cs.text.includes('SHELL_OK'), 10000);
       check('новая shell-сессия той же cwd работает', !!echoS);
+      // op history в expect-режиме: честный unsupported (capture-pane недоступен без tmux)
+      cs.sendOp({ op: 'history', lines: 400 });
+      const histResp = await waitUntil(() => cs.ops.find((o) => o.op === 'history'), 5000);
+      check('op history в expect → unsupported (не молчание)', !!histResp && histResp.unsupported === true, histResp && JSON.stringify(histResp));
       cq.close();
       cs.close();
     }

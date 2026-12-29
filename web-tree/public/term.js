@@ -182,6 +182,15 @@
       document.getElementById('term-close').addEventListener('click', () => this.hide());
       document.getElementById('term-restart').addEventListener('click', () => this.restart());
       document.getElementById('term-kill').addEventListener('click', () => this.kill());
+      // догрузка истории (tmux): скролл к верху живой сессии → capture-pane глубже
+      this.body.addEventListener('scroll', () => {
+        const conn = this.activeConn();
+        if (!conn || !conn.alive || conn.mode !== 'tmux' || conn.historyDone || conn.historyLoading) return;
+        if (this.view.body.scrollTop < 40 && conn.ws && conn.ws.readyState === WebSocket.OPEN) {
+          conn.historyLoading = true;
+          conn.ws.send(JSON.stringify({ op: 'history', lines: 600 }));
+        }
+      });
       if (global.ResizeObserver) {
         new global.ResizeObserver(() => this._onPanelResize()).observe(this.body);
       } else {
@@ -489,6 +498,16 @@
           if (isActive) {
             this._syncToolbar(conn);
             this._updateAlive(conn, o.reason);
+          }
+          break;
+        case 'history':
+          // догрузка истории (tmux capture): заменяем модель полным экраном+буфером
+          conn.historyLoading = false;
+          if (o.unsupported) { conn.historyDone = true; break; } // режим без истории — не спрашиваем
+          if (o.text) {
+            conn.model.reset();
+            conn.model.write(o.text);
+            if (this.active === conn.cwd) this.view.render();
           }
           break;
         case 'error':
