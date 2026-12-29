@@ -322,7 +322,7 @@
         buttons.push({ label: 'подключиться к живой сессии', act: () => this._connectPassive(cwd) });
       }
       buttons.push({ label: '⌨ терминал', act: () => this.open(cwd, 'shell'), warn: aliveInTree ? 'в этом ворктри живая сессия — запуск другого типа перезапустит её' : '' });
-      buttons.push({ label: '🤖 Qwen-сессия', act: () => this.open(cwd, 'qwen'), warn: aliveInTree ? 'в этом ворктри живая сессия — запуск другого типа перезапустит её' : '' });
+      buttons.push({ label: '🤖 Qwen-сессия', act: () => (global.App && global.App.openNativeQwen ? global.App.openNativeQwen(cwd) : this.open(cwd, 'qwen')), warn: aliveInTree ? 'в этом ворктри живая сессия — запуск другого типа перезапустит её' : '' });
       this._renderEmptyState(
         aliveInTree ? 'здесь живёт сессия (открыта из другой вкладки или до перезагрузки страницы)'
           : 'сессии нет в этом ворктри — запусти кнопкой',
@@ -715,7 +715,7 @@
       const cwd = (conn && conn.cwd) || this.active;
       const list = buttons || (cwd ? [
         { label: '⌨ терминал', act: () => this.open(cwd, 'shell') },
-        { label: '🤖 Qwen-сессия', act: () => this.open(cwd, 'qwen') },
+        { label: '🤖 Qwen-сессия', act: () => (global.App && global.App.openNativeQwen ? global.App.openNativeQwen(cwd) : this.open(cwd, 'qwen')) },
       ] : []);
       if (list.length) {
         const row = document.createElement('div');

@@ -8,7 +8,7 @@
 
   const POLL_MS = 4000;
   const BASE_FONT = 14;
-  const CLIENT_VERSION = '1.8.0'; // синхронно с package.json; selfcheck сверяет с сервером
+  const CLIENT_VERSION = '1.9.0'; // синхронно с package.json; selfcheck сверяет с сервером
   const RELOAD_KEY = 'webtree.autoreload'; // loop-guard автообновления вкладки
 
   async function api(path, opts) {
@@ -460,20 +460,21 @@
       const row2 = el('div', 'row');
       // главная кнопка — нативное окно Terminal.app (follow-up #11, выбор Олега):
       // открытие с привязкой ворктри→окно (повторный клик = фокус того же окна,
-      // дубликатов нет); недоступно — фолбэк на панель. Qwen — панель (ниже)
+      // дубликатов нет); недоступно — фолбэк на панель
       const termBtn = el('button', 'btn', w.terminalAlive ? '⌨ терминал проекта (живой)' : '⌨ терминал проекта');
-      termBtn.title = 'открывает окно Terminal.app в этом ворктри; повторный клик переключает на то же окно (новое не создаётся). Qwen-сессии — в панели ниже';
+      termBtn.title = 'открывает окно Terminal.app в этом ворктри; повторный клик переключает на то же окно (новое не создаётся). Qwen — кнопкой ниже';
       termBtn.addEventListener('click', () => this.openTerminalProject(w));
       row2.appendChild(termBtn);
 
-      // Qwen-сессия: та же WS-механика /term, но команда запуска — qwen (ключ qwen в конфиге)
+      // Qwen-сессия — нативное окно Terminal.app с qwen (follow-up #12: браузерный
+      // qwen заморожен; панель остаётся для просмотра старых сессий). Та же
+      // привязка ворктри→окно: повторный клик = фокус существующего окна
       const qwen = (this.state && this.state.qwen) || {};
       const qwenBtn = el('button', 'btn', '🤖 Qwen-сессия');
       qwenBtn.title = qwen.available
-        ? `сессия Qwen Code в этом ворктри (команда: «${qwen.command || 'qwen'}»)` +
-          (qwen.rowsMultiplier === 1 ? '. Видно мало строк чата? «qwenRowsMultiplier»: 2 в project-tree.json, затем ⏻ и запуск заново' : '')
-        : `cli «${(qwen.command || 'qwen').split(' ')[0]}» не найден в PATH — сессия не стартует, панель покажет подсказку`;
-      qwenBtn.addEventListener('click', () => this.switchSession(w, 'qwen'));
+        ? `нативное окно Terminal.app с Qwen Code (команда: «${qwen.command || 'qwen'}»); повторный клик — фокус того же окна. Браузерный qwen заморожен (1.9)`
+        : `cli «${(qwen.command || 'qwen').split(' ')[0]}» не найден в PATH — окно откроется, но qwen в нём не стартует`;
+      qwenBtn.addEventListener('click', () => this.openNativeQwen(w.path));
       row2.appendChild(qwenBtn);
 
       // явный запуск shell поверх живой сессии — с подтверждением (деструктив)
@@ -538,6 +539,28 @@
         this.toast(`нативное окно недоступно (${e.message}) — открыл панель`, 'err');
       }
       global.TermUI.openTermProject(w.path, w.terminalAlive);
+    },
+
+    /** «🤖 Qwen-сессия» → нативное окно Terminal.app с qwen (follow-up #12):
+     *  та же привязка ворктри→окно, повторный клик = фокус. Браузерный qwen
+     *  заморожен — при сбое нативного канала панельный запуск НЕ предлагается
+     *  (кроме не-mac/terminalWindow:false, где панельный путь единственный). */
+    async openNativeQwen(cwd) {
+      if (this.state && this.state.terminalWindow === false) {
+        const alive = this.treeHasTerminalAlive ? this.treeHasTerminalAlive(cwd) : false;
+        const meta = this.treeMeta ? this.treeMeta(cwd) : null;
+        return this.switchSession({ path: cwd, branch: meta ? meta.branch : null, terminalAlive: alive }, 'qwen');
+      }
+      try {
+        const r = await post('/api/open/terminal', { path: cwd, kind: 'qwen' });
+        if (r.status === 200 && r.body && r.body.ok) {
+          this.toast(r.body.action === 'switched' ? 'qwen: переключил существующее окно' : 'qwen: открыл окно Terminal', 'ok');
+          return;
+        }
+        this.toast(`нативное окно недоступно (${(r.body && r.body.error) || 'HTTP ' + r.status})`, 'err');
+      } catch (e) {
+        this.toast(`нативное окно недоступно (${e.message})`, 'err');
+      }
     },
 
     /** Диалог подтверждения (modal-root): промис boolean. */

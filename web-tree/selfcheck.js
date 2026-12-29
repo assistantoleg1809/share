@@ -772,17 +772,23 @@ async function main() {
     const ideBadPath = await srv.post('/api/open/ide', { path: '/нет/такого/пути', editor: 'nodemock', dryRun: true });
     check('несуществующий путь → 400', ideBadPath.status === 400 && /не существует/.test(ideBadPath.body.error || ''));
 
-    /* 5c. Нативное окно Terminal.app (follow-up #11) — dry-run, без osascript */
-    section('5c. /api/open/terminal: dry-run скрипта привязки ворктри→окно');
+    /* 5c. Нативное окно Terminal.app (follow-up #11/#12) — dry-run, без osascript */
+    section('5c. /api/open/terminal: dry-run скрипта привязки ворктри→окно (shell + qwen)');
     const twDry = await srv.post('/api/open/terminal', { path: repoA, dryRun: true });
     const twScript = twDry.body && twDry.body.script ? twDry.body.script : '';
     check('/api/open/terminal dryRun → 200 и скрипт', twDry.status === 200 && twDry.body.ok === true && twScript.length > 100, twDry.body.action);
-    check('скрипт: скан окон по маркеру web-tree:: + фокус (switched)', /custom title of selected tab of w is "web-tree::[0-9a-f]{10}"/.test(twScript) && /return "switched"/.test(twScript));
-    check('скрипт: новое окно cd в ворктри + маркер (opened)', twScript.includes(`cd \\"${fs.realpathSync(repoA)}\\"`) && /set custom title of t to/.test(twScript) && /return "opened"/.test(twScript));
+    check('скрипт shell: скан всех табов по маркеру web-tree:: + фокус таба', /custom title of t is "web-tree::[0-9a-f]{10}"/.test(twScript) && /set selected tab of w to t/.test(twScript) && /set index of w to 1/.test(twScript) && /return "switched"/.test(twScript));
+    check('скрипт shell: новое окно cd в ворктри + маркер (opened)', twScript.includes(`cd \\"${fs.realpathSync(repoA)}\\"`) && /set custom title of t to/.test(twScript) && /return "opened"/.test(twScript));
+    const twQwen = await srv.post('/api/open/terminal', { path: repoA, kind: 'qwen', dryRun: true });
+    const qScript = twQwen.body && twQwen.body.script ? twQwen.body.script : '';
+    check('скрипт qwen: маркер web-qwen:: (отдельный от shell)', /custom title of t is "web-qwen::[0-9a-f]{10}"/.test(qScript) && !/web-tree::/.test(qScript), qScript.slice(0, 80));
+    check('скрипт qwen: команда = cd && qwen-команда из конфига (тут bash-подмена)', qScript.includes(`cd \\"${fs.realpathSync(repoA)}\\" && bash`) && /return "opened"/.test(qScript));
+    const twBadKind = await srv.post('/api/open/terminal', { path: repoA, kind: 'vim', dryRun: true });
+    check('неизвестный kind → 400', twBadKind.status === 400 && /shell или qwen/.test(twBadKind.body.error || ''));
     const twBad = await srv.post('/api/open/terminal', { path: '/нет/такого/пути', dryRun: true });
     check('несуществующий путь → 400', twBad.status === 400 && /не каталог/.test(twBad.body.error || ''));
     const twUnit = require('./lib/terminal-window');
-    check('lib/terminal-window: markerFor детерминирован', twUnit.markerFor(repoA) === twUnit.markerFor(repoA) && /^web-tree::[0-9a-f]{10}$/.test(twUnit.markerFor(repoA)), twUnit.markerFor(repoA));
+    check('lib/terminal-window: markerFor детерминирован и различает kind', twUnit.markerFor(repoA) === twUnit.markerFor(repoA) && twUnit.markerFor(repoA, 'qwen') !== twUnit.markerFor(repoA, 'shell') && /^web-tree::[0-9a-f]{10}$/.test(twUnit.markerFor(repoA)), twUnit.markerFor(repoA));
 
     /* 5b. Ф3: настройка с агентом */
     section('5b. «Настроить с агентом»: /agent-setup-prompt');

@@ -303,11 +303,13 @@ async function handleApi(req, res, url) {
       if (p === '/api/worktree/create') { const r = await handleCreate(body); return json(res, r.code, r.body); }
       if (p === '/api/worktree/remove') { const r = await handleRemove(body); return json(res, r.code, r.body); }
       if (p === '/api/open/terminal') {
-        // нативное окно Terminal.app для ворктри (follow-up #11); выключается
-        // ключом terminalWindow:false — кнопка тогда работает через панель
+        // нативное окно Terminal.app для ворктри: shell и qwen (follow-up #11/#12);
+        // выключается ключом terminalWindow:false — кнопки работают через панель
         if (!CFG.terminalWindow) return json(res, 503, { ok: false, error: 'выключено: terminalWindow:false в конфиге' });
+        const kind = body.kind == null ? 'shell' : body.kind;
+        if (kind !== 'shell' && kind !== 'qwen') return json(res, 400, { ok: false, error: 'kind — shell или qwen' });
         const target = realPath(expandHome(typeof body.path === 'string' ? body.path : ''));
-        const r = await openTerminalWindow({ path: target, dryRun: body.dryRun === true });
+        const r = await openTerminalWindow({ path: target, kind, qwenCommand: CFG.qwen, dryRun: body.dryRun === true });
         return json(res, r.code, r.body);
       }
       const r = await openIde({ ...body, editors: CFG.editors, defaultEditor: CFG.defaultEditor });
