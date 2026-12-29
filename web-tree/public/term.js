@@ -182,6 +182,7 @@
       document.getElementById('term-close').addEventListener('click', () => this.hide());
       document.getElementById('term-restart').addEventListener('click', () => this.restart());
       document.getElementById('term-kill').addEventListener('click', () => this.kill());
+      document.getElementById('term-resize-apply').addEventListener('click', () => this._recreateUnderPanel());
       // догрузка истории (tmux): скролл к верху живой сессии → capture-pane глубже
       this.body.addEventListener('scroll', () => {
         const conn = this.activeConn();
@@ -423,12 +424,24 @@
       const conn = this.activeConn();
       if (!conn) return;
       if (conn.ws && conn.ws.readyState === WebSocket.OPEN && !conn.sessionless) {
-        conn.ws.send('{"op":"restart"}');
+        // «⟳ под новый размер»: панель могли растянуть — PTY пересоздаётся
+        // под актуальную геометрию (в expect-режиме иначе не обновить)
+        const g = this.view.grid();
+        conn.ws.send(JSON.stringify({ op: 'restart', cols: g.cols, rows: g.rows }));
         conn.model.reset();
         this.view.reset(conn.model);
       } else if (conn.cwd) {
         this.open(conn.cwd, conn.kind); // сервер умер или закрыл соединение — переподключаемся
       }
+    },
+
+    /** Кнопка баннера «пересоздать под новый размер». */
+    _recreateUnderPanel() {
+      const conn = this.activeConn();
+      if (!conn || !conn.ws || conn.ws.readyState !== WebSocket.OPEN) return;
+      const g = this.view.grid();
+      conn.ws.send(JSON.stringify({ op: 'restart', cols: g.cols, rows: g.rows }));
+      document.getElementById('term-resize-note').hidden = true;
     },
 
     kill() {
@@ -475,6 +488,8 @@
           // плодит второй WebSocket, «⟳» перестаёт перезапускать (ревью цикл №1)
           conn.sessionless = false;
           if (conn.alive) { conn.dead = false; conn.deadReason = null; }
+          // эталонные cols сессии (PTY) — для баннера «размер панели изменился»
+          if (o.cols) conn.size0 = { cols: o.cols };
           // kind берём из hello: пассивное подключение могло попасть в сессию другого типа
           conn.kind = o.kind === 'qwen' ? 'qwen' : 'shell';
           if (isActive) {
@@ -494,6 +509,7 @@
           conn.alive = !!o.alive;
           // kind приходит и в status: сервер мог рестартовать сессию другим типом (op start)
           if (o.kind) conn.kind = o.kind === 'qwen' ? 'qwen' : 'shell';
+          if (o.cols) conn.size0 = { cols: o.cols };
           if (!o.alive) { conn.dead = true; conn.deadReason = o.reason || null; }
           if (o.sessionless) conn.sessionless = true;
           else { conn.sessionless = false; if (conn.alive) { conn.dead = false; conn.deadReason = null; } }
@@ -608,9 +624,26 @@
 
     _onPanelResize() {
       const conn = this.activeConn();
-      if (!conn) return;
-      if (conn.mode === 'tmux') this._sendResize(conn);
-      else if (conn.fixedCols) this.view.fitFixed(conn.fixedCols);
+      const note = document.getElementById('term-resize-note');
+      if (!conn) { if (note) note.hidden = true; return; }
+      if (conn.mode === 'tmux') {
+        this._sendResize(conn); // tmux: ресайз живой, история в буфере панели
+      } else if (conn.fixedCols) {
+        this.view.fitFixed(conn.fixedCols);
+        // expect/pipe: PTY фиксируется при старте — заметное изменение геометрии
+        // предлагаем пересоздать сессию (кнопкой, без автоматики: авто-рестарт
+        // молча убил бы работающую команду)
+        if (conn.alive && conn.size0 && conn.size0.cols) {
+          const g = this.view.grid();
+          const diff = Math.abs(g.cols - conn.size0.cols) / Math.max(1, conn.size0.cols);
+          if (diff > 0.12) {
+            document.getElementById('term-resize-text').textContent = 'размер панели изменился — PTY сессии остался прежним';
+            note.hidden = false;
+          } else {
+            note.hidden = true;
+          }
+        }
+      }
       this.view.render();
     },
 

@@ -23,13 +23,13 @@
   <div id="workarea" class="workarea">
     <main class="layout">
       <nav id="tree" class="tree" aria-label="Проекты и ворктри"></nav>
-      <div id="split-tree" class="splitter v" title="тянуть — ширина дерева"></div>
+      <div id="split-tree" class="splitter v" title="тянуть — ширина дерева · двойной клик — сброс"></div>
       <section id="details" class="details">
         <div class="empty">выбери ворктри слева — панель деталей появится здесь</div>
       </section>
     </main>
 
-    <div id="split-term" class="splitter h" title="тянуть — высота панели терминала"></div>
+    <div id="split-term" class="splitter h" title="тянуть — размер панели терминала · двойной клик — сброс"></div>
 
     <section id="term-panel" class="term-panel" hidden>
       <div class="term-toolbar">
@@ -48,6 +48,10 @@
           <div id="term-probe" class="term-line" aria-hidden="true"></div>
           <div id="term-cursor"></div>
         </div>
+      </div>
+      <div id="term-resize-note" class="term-resize-note" hidden>
+        <span id="term-resize-text">размер панели изменился</span>
+        <button id="term-resize-apply" class="btn sm" title="пересоздать сессию под новый размер (PTY в expect-режиме фиксируется при старте)">⟳ пересоздать под новый размер</button>
       </div>
       <div id="term-dead" class="term-dead" hidden></div>
     </section>

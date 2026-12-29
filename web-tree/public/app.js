@@ -8,7 +8,7 @@
 
   const POLL_MS = 4000;
   const BASE_FONT = 14;
-  const CLIENT_VERSION = '1.2.0'; // синхронно с package.json; selfcheck сверяет с сервером
+  const CLIENT_VERSION = '1.3.0'; // синхронно с package.json; selfcheck сверяет с сервером
 
   async function api(path, opts) {
     const res = await fetch(path, opts);
@@ -53,16 +53,25 @@
       Object.assign(this.state, this.load());
       this.apply();
       const wa = document.getElementById('workarea');
-      this._wireSplit(document.getElementById('split-tree'), (e) => {
-        this.state.treeW = Math.max(240, Math.min(e.clientX, Math.max(320, wa.clientWidth - 320)));
-      });
-      this._wireSplit(document.getElementById('split-term'), (e) => {
-        if (this.state.side) {
-          this.state.sideW = Math.max(280, Math.min(wa.clientWidth - e.clientX, Math.max(320, wa.clientWidth - 300)));
-        } else {
-          this.state.termH = Math.max(160, Math.min(wa.clientHeight - e.clientY, Math.max(200, wa.clientHeight - 200)));
-        }
-      });
+      this._wireSplit(
+        document.getElementById('split-tree'),
+        (e) => {
+          this.state.treeW = Math.max(240, Math.min(e.clientX, Math.max(320, wa.clientWidth - 320)));
+        },
+        () => { this.state.treeW = null; },
+        () => `дерево ${this.state.treeW ? Math.round(this.state.treeW) + 'px' : '360px (по умолчанию)'}`
+      );
+      this._wireSplit(
+        document.getElementById('split-term'),
+        (e) => {
+          if (this.state.side) this.state.sideW = Math.max(280, Math.min(wa.clientWidth - e.clientX, Math.max(320, wa.clientWidth - 300)));
+          else this.state.termH = Math.max(160, Math.min(wa.clientHeight - e.clientY, Math.max(200, wa.clientHeight - 200)));
+        },
+        () => { if (this.state.side) this.state.sideW = null; else this.state.termH = null; },
+        () => (this.state.side
+          ? `колонка ${this.state.sideW ? Math.round(this.state.sideW) + 'px' : '42% (по умолчанию)'}`
+          : `высота ${this.state.termH ? Math.round(this.state.termH) + 'px' : '46% (по умолчанию)'}`)
+      );
       document.getElementById('term-side').addEventListener('click', () => this.toggleSide());
     },
 
@@ -94,22 +103,49 @@
       this.toast(this.state.side ? 'терминал: правая колонка' : 'терминал: снизу', 'ok');
     },
 
-    _wireSplit(splitEl, onMove) {
+    _wireSplit(splitEl, onMove, onReset, chipText) {
       splitEl.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
         e.preventDefault();
-        try { splitEl.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        document.body.classList.add('dragging-split');
         splitEl.classList.add('drag');
-        const move = (ev) => { onMove(ev); this.apply(); };
+        // setPointerCapture — опциональное усиление: не полагаемся на него,
+        // drag ведут document-листенеры (грабли Safari: сорвавшийся capture
+        // оставлял «зависший» сплиттер и мёртвый drag)
+        try { splitEl.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        const chip = document.createElement('div');
+        chip.className = 'drag-chip';
+        chip.textContent = chipText();
+        document.body.appendChild(chip);
+        const place = (ev) => { chip.style.left = (ev.clientX + 14) + 'px'; chip.style.top = (ev.clientY + 12) + 'px'; };
+        place(e);
+        const move = (ev) => {
+          // кнопку отпустили вне окна — Safari мог не дать pointerup: завершаем
+          if (ev.buttons === 0) { up(); return; }
+          onMove(ev);
+          this.apply();
+          chip.textContent = chipText();
+          place(ev);
+        };
         const up = () => {
+          document.removeEventListener('pointermove', move);
+          document.removeEventListener('pointerup', up);
+          document.removeEventListener('pointercancel', up); // trackpad-жест отбирает поток
+          global.removeEventListener('blur', up);
+          document.body.classList.remove('dragging-split');
           splitEl.classList.remove('drag');
-          splitEl.removeEventListener('pointermove', move);
-          splitEl.removeEventListener('pointerup', up);
-          splitEl.removeEventListener('pointercancel', up);
+          chip.remove();
           this.save(); // положение панелей — между сессиями браузера
         };
-        splitEl.addEventListener('pointermove', move);
-        splitEl.addEventListener('pointerup', up);
-        splitEl.addEventListener('pointercancel', up);
+        document.addEventListener('pointermove', move);
+        document.addEventListener('pointerup', up);
+        document.addEventListener('pointercancel', up);
+        global.addEventListener('blur', up);
+      });
+      splitEl.addEventListener('dblclick', () => {
+        onReset();
+        this.apply();
+        this.save();
       });
     },
   };

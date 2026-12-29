@@ -393,6 +393,13 @@ class TermSession {
   }
 
   async resize(cols, rows) {
+    this._applySize(cols, rows);
+    if (this.mode !== 'tmux' || !this.alive) return;
+    await this.mgr.tmux(['resize-pane', '-t', this.tmuxName, '-x', String(this.cols), '-y', String(this.rows)]);
+  }
+
+  /** Применить размеры: cols честные, rows визуальные (для qwen — × множитель в PTY). */
+  _applySize(cols, rows) {
     this.cols = clampInt(cols, this.cols, 10, 500);
     this.visualRows = clampInt(rows, 24, 4, 300); // визуальные строки панели
     // PTY-строки: для qwen держим множитель — иначе первый же ресайз панели
@@ -400,8 +407,6 @@ class TermSession {
     this.rows = this.kind === 'qwen' && this.mgr.qwenRowsMultiplier > 1
       ? clampInt(this.visualRows * this.mgr.qwenRowsMultiplier, 24, 4, 300)
       : this.visualRows;
-    if (this.mode !== 'tmux' || !this.alive) return;
-    await this.mgr.tmux(['resize-pane', '-t', this.tmuxName, '-x', String(this.cols), '-y', String(this.rows)]);
   }
 
   /** Догрузка истории из буфера tmux-панели (только tmux-режим). */
@@ -417,7 +422,13 @@ class TermSession {
       try {
         const o = JSON.parse(str);
         if (o && typeof o === 'object' && typeof o.op === 'string' && Object.keys(o).length <= 4) {
-          if (o.op === 'restart') { this.restart().catch(() => {}); return; }
+          if (o.op === 'restart') {
+            // с опциональными cols/rows — пересоздать PTY под новый размер панели
+            // (баннер после ресайза в expect-режиме); без них — прежний размер
+            if (o.cols || o.rows) this._applySize(o.cols || this.cols, o.rows || this.visualRows);
+            this.restart().catch(() => {});
+            return;
+          }
           if (o.op === 'start') {
             // гарантировать живую сессию типа kind: та же — оживить/оставить, другая — рестарт
             const k = o.kind === 'qwen' ? 'qwen' : 'shell';

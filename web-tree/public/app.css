@@ -119,11 +119,55 @@ body {
   padding: 16px 18px;
   min-width: 0;
 }
-.splitter { flex: none; background: var(--border); transition: background .15s; }
-.splitter.v { width: 8px; cursor: col-resize; }
-.splitter.h { height: 8px; cursor: row-resize; }
-.workarea.side .splitter.h { width: 8px; height: auto; align-self: stretch; cursor: col-resize; }
-.splitter:hover, .splitter.drag { background: #4a90d9; }
+.splitter {
+  flex: none;
+  position: relative;
+  background: transparent;
+  touch-action: none;
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.splitter::after {
+  content: '';
+  position: absolute;
+  background: var(--border);
+  pointer-events: none;
+}
+.splitter.v { width: 10px; cursor: col-resize; }
+.splitter.v::after { top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; }
+.splitter.h { height: 10px; cursor: row-resize; }
+.splitter.h::after { left: 0; right: 0; top: calc(50% - 1px); height: 2px; }
+.workarea.side .splitter.h { width: 10px; height: auto; align-self: stretch; cursor: col-resize; }
+.workarea.side .splitter.h::after { top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; height: auto; right: auto; }
+.splitter:hover::after, .splitter.drag::after { background: #4a90d9; }
+.splitter.v:hover::after, .splitter.v.drag::after { left: calc(50% - 2px); width: 4px; }
+.splitter.h:hover::after, .workarea:not(.side) .splitter.h.drag::after { top: calc(50% - 2px); height: 4px; }
+.workarea.side .splitter.h:hover::after, .workarea.side .splitter.h.drag::after { left: calc(50% - 2px); width: 4px; height: auto; }
+.drag-chip {
+  position: fixed;
+  z-index: 60;
+  background: var(--bg2, #161a22);
+  border: 1px solid var(--border);
+  color: var(--fg, #e6e9ef);
+  font-size: 12px;
+  font-family: var(--mono);
+  padding: 4px 8px;
+  border-radius: 6px;
+  pointer-events: none;
+}
+body.dragging-split { user-select: none !important; -webkit-user-select: none !important; }
+.term-resize-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px;
+  background: #26313e;
+  color: var(--fg, #d4d8e1);
+  font-size: 12.5px;
+  border-top: 1px solid var(--border);
+}
+.term-resize-note[hidden] { display: none; }
 .empty { color: var(--muted); padding: 14px; }
 .empty.small { padding: 4px 14px 10px 30px; font-size: 12px; }
 
