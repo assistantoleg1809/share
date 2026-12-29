@@ -20,32 +20,38 @@
 
   <div id="global-error" class="error-banner" hidden></div>
 
-  <main class="layout">
-    <nav id="tree" class="tree" aria-label="Проекты и ворктри"></nav>
-    <section id="details" class="details">
-      <div class="empty">выбери ворктри слева — панель деталей появится здесь</div>
-    </section>
-  </main>
+  <div id="workarea" class="workarea">
+    <main class="layout">
+      <nav id="tree" class="tree" aria-label="Проекты и ворктри"></nav>
+      <div id="split-tree" class="splitter v" title="тянуть — ширина дерева"></div>
+      <section id="details" class="details">
+        <div class="empty">выбери ворктри слева — панель деталей появится здесь</div>
+      </section>
+    </main>
 
-  <section id="term-panel" class="term-panel" hidden>
-    <div class="term-toolbar">
-      <span id="term-mode" class="chip">режим: —</span>
-      <span id="term-status" class="chip" data-kind="">—</span>
-      <span id="term-path" class="mono ellipsis" title=""></span>
-      <span id="term-counters" class="muted mono"></span>
-      <span class="spacer"></span>
-      <button id="term-restart" class="btn sm" title="перезапустить сессию / переподключиться">⟳</button>
-      <button id="term-kill" class="btn sm danger" title="завершить сессию (shell умрёт)">⏻</button>
-      <button id="term-close" class="btn sm" title="скрыть панель (сессия живёт)">✕</button>
-    </div>
-    <div id="term-body" class="term-body" tabindex="0" spellcheck="false" autocomplete="off">
-      <div id="term-sizer">
-        <div id="term-probe" class="term-line" aria-hidden="true"></div>
-        <div id="term-cursor"></div>
+    <div id="split-term" class="splitter h" title="тянуть — высота панели терминала"></div>
+
+    <section id="term-panel" class="term-panel" hidden>
+      <div class="term-toolbar">
+        <span id="term-mode" class="chip">режим: —</span>
+        <span id="term-status" class="chip" data-kind="">—</span>
+        <span id="term-path" class="mono ellipsis" title=""></span>
+        <span id="term-counters" class="muted mono"></span>
+        <span class="spacer"></span>
+        <button id="term-side" class="btn sm" title="переключить панель: снизу ⇄ правая колонка">▤ сбоку</button>
+        <button id="term-restart" class="btn sm" title="перезапустить сессию / переподключиться">⟳</button>
+        <button id="term-kill" class="btn sm danger" title="завершить сессию (shell умрёт)">⏻</button>
+        <button id="term-close" class="btn sm" title="скрыть панель (сессия живёт)">✕</button>
       </div>
-    </div>
-    <div id="term-dead" class="term-dead" hidden></div>
-  </section>
+      <div id="term-body" class="term-body" tabindex="0" spellcheck="false" autocomplete="off">
+        <div id="term-sizer">
+          <div id="term-probe" class="term-line" aria-hidden="true"></div>
+          <div id="term-cursor"></div>
+        </div>
+      </div>
+      <div id="term-dead" class="term-dead" hidden></div>
+    </section>
+  </div>
 
   <div id="modal-root"></div>
   <div id="toasts"></div>
