@@ -31,6 +31,85 @@
     return e;
   }
 
+  /* ── раскладка: сплиттеры + сохранение в localStorage ──────────── */
+  const Layout = {
+    KEY: 'webtree.layout.v1',
+    state: { treeW: null, termH: null, side: false, sideW: null },
+
+    load() {
+      try {
+        const j = JSON.parse(localStorage.getItem(this.KEY) || '{}');
+        return j && typeof j === 'object' ? j : {};
+      } catch (e) { return {}; }
+    },
+
+    save() {
+      try { localStorage.setItem(this.KEY, JSON.stringify(this.state)); }
+      catch (e) { /* приватный режим — раскладка не сохранится, это не фатально */ }
+    },
+
+    init() {
+      Object.assign(this.state, this.load());
+      this.apply();
+      const wa = document.getElementById('workarea');
+      this._wireSplit(document.getElementById('split-tree'), (e) => {
+        this.state.treeW = Math.max(240, Math.min(e.clientX, Math.max(320, wa.clientWidth - 320)));
+      });
+      this._wireSplit(document.getElementById('split-term'), (e) => {
+        if (this.state.side) {
+          this.state.sideW = Math.max(280, Math.min(wa.clientWidth - e.clientX, Math.max(320, wa.clientWidth - 300)));
+        } else {
+          this.state.termH = Math.max(160, Math.min(wa.clientHeight - e.clientY, Math.max(200, wa.clientHeight - 200)));
+        }
+      });
+      document.getElementById('term-side').addEventListener('click', () => this.toggleSide());
+    },
+
+    apply() {
+      const wa = document.getElementById('workarea');
+      const tree = document.getElementById('tree');
+      const panel = document.getElementById('term-panel');
+      wa.classList.toggle('side', !!this.state.side);
+      if (this.state.treeW) tree.style.width = this.state.treeW + 'px';
+      if (this.state.side) {
+        if (this.state.sideW) panel.style.width = this.state.sideW + 'px';
+        panel.style.height = 'auto';
+      } else {
+        if (this.state.termH) panel.style.height = this.state.termH + 'px';
+        panel.style.width = 'auto';
+      }
+      const btn = document.getElementById('term-side');
+      if (btn) btn.textContent = this.state.side ? '▤ снизу' : '▤ сбоку';
+      if (global.TermUI && global.TermUI._onPanelResize) global.TermUI._onPanelResize();
+    },
+
+    toggleSide() {
+      this.state.side = !this.state.side;
+      this.apply();
+      this.save();
+      this.toast(this.state.side ? 'терминал: правая колонка' : 'терминал: снизу', 'ok');
+    },
+
+    _wireSplit(splitEl, onMove) {
+      splitEl.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        try { splitEl.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        splitEl.classList.add('drag');
+        const move = (ev) => { onMove(ev); this.apply(); };
+        const up = () => {
+          splitEl.classList.remove('drag');
+          splitEl.removeEventListener('pointermove', move);
+          splitEl.removeEventListener('pointerup', up);
+          splitEl.removeEventListener('pointercancel', up);
+          this.save(); // положение панелей — между сессиями браузера
+        };
+        splitEl.addEventListener('pointermove', move);
+        splitEl.addEventListener('pointerup', up);
+        splitEl.addEventListener('pointercancel', up);
+      });
+    },
+  };
+
   const App = {
     state: null,
     tree: [],
@@ -41,6 +120,9 @@
 
     async init() {
       global.TermUI.init();
+      Layout.init();
+      // раскрытые проекты — часть раскладки: восстанавливаем до первого рендера
+      if (Array.isArray(Layout.state.expanded)) this.expanded = new Set(Layout.state.expanded);
       document.getElementById('btn-refresh').addEventListener('click', () => this.pollNow());
       document.getElementById('btn-setup').addEventListener('click', () => this.openSetupModal());
       await this.loadState();
@@ -140,6 +222,7 @@
         row.addEventListener('click', () => {
           if (this.expanded.has(p.name)) this.expanded.delete(p.name);
           else this.expanded.add(p.name);
+          if (global.Layout) { global.Layout.state.expanded = [...this.expanded]; global.Layout.save(); }
           this.renderTree();
         });
         wrap.appendChild(row);
@@ -305,7 +388,8 @@
       const qwen = (this.state && this.state.qwen) || {};
       const qwenBtn = el('button', 'btn', '🤖 Qwen-сессия');
       qwenBtn.title = qwen.available
-        ? `сессия Qwen Code в этом ворктри (команда: «${qwen.command || 'qwen'}»)`
+        ? `сессия Qwen Code в этом ворктри (команда: «${qwen.command || 'qwen'}»)` +
+          (qwen.rowsMultiplier === 1 ? '. Видно мало строк чата? «qwenRowsMultiplier»: 2 в project-tree.json, затем ⏻ и запуск заново' : '')
         : `cli «${(qwen.command || 'qwen').split(' ')[0]}» не найден в PATH — сессия не стартует, панель покажет подсказку`;
       qwenBtn.addEventListener('click', () => global.TermUI.open(w.path, 'qwen'));
       row2.appendChild(qwenBtn);
