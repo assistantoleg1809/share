@@ -13,16 +13,10 @@ const { expandHome } = require('./util');
 
 const CONFIG_FILENAME = 'project-tree.json';
 
-/** Встроенные дефолты редакторов (macOS-ориентированные); конфиг перекрывает по ключам. */
+/** Встроенные редакторы: только idea (решение Олега, follow-up #13) — остальные
+ *  IDE человек добавляет сам ключом editors в project-tree.json, кнопка появится. */
 const BUILTIN_EDITORS = {
-  code:     { cli: 'code',     apps: ['Visual Studio Code', 'VSCodium'] },
-  cursor:   { cli: 'cursor',   apps: ['Cursor'] },
-  zed:      { cli: 'zed',      apps: ['Zed'] },
-  subl:     { cli: 'subl',     apps: ['Sublime Text'] },
-  idea:     { cli: 'idea',     apps: ['IntelliJ IDEA', 'IntelliJ IDEA Ultimate', 'IntelliJ IDEA CE', 'IntelliJ IDEA Community Edition'] },
-  webstorm: { cli: 'webstorm', apps: ['WebStorm'] },
-  goland:   { cli: 'goland',   apps: ['GoLand'] },
-  pycharm:  { cli: 'pycharm',  apps: ['PyCharm', 'PyCharm CE'] },
+  idea: { cli: 'idea', apps: ['IntelliJ IDEA', 'IntelliJ IDEA Ultimate', 'IntelliJ IDEA CE', 'IntelliJ IDEA Community Edition'] },
 };
 
 class ConfigError extends Error {
@@ -65,7 +59,7 @@ function loadConfig(opts = {}) {
     port: 7843,
     projects: [],
     editorsRaw: {},
-    defaultEditor: 'code',
+    defaultEditor: 'idea',
     shell: defaultShell(),
     qwen: 'qwen',
     qwenRowsMultiplier: 1,

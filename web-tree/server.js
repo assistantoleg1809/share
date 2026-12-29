@@ -10,7 +10,7 @@
  *   GET  /api/tree            [{name, path, exists, error, worktreeCount, worktrees:[…]}]
  *   GET  /api/branches        ?project=имя → локальные ветки (для формы создания)
  *   POST /api/worktree/create {project, branch, base?, path?}
- *   POST /api/worktree/remove {project, path}   (только не-основные чекауты)
+ *   (удаления ворктри в API нет — диспетчер не удаляет, решает человек через git)
  *   POST /api/open/ide        {path, editor, dryRun?} — allowlist, фолбэк open -a
  *   WS   /term?cwd=…&kind=shell|qwen&cols=N&rows=M — терминал/Qwen-сессия:
  *        текстовые кадры + JSON-опы ({"op":"resize",…}, {"op":"restart"}, {"op":"kill"})
@@ -168,26 +168,8 @@ async function handleCreate(body) {
   return { code: 200, body: { ok: true, path: realPath(wtPath), branch, project: proj.name } };
 }
 
-async function handleRemove(body) {
-  const proj = projectByName(body.project);
-  if (!proj) return { code: 400, body: { ok: false, error: `неизвестный проект «${body.project}»` } };
-  const raw = typeof body.path === 'string' ? body.path.trim() : '';
-  if (!raw) return { code: 400, body: { ok: false, error: 'укажите path ворктри' } };
-  const target = realPath(expandHome(raw)); // /var ↔ /private/var: git отдаёт реальные пути
-  const wt = await gitApi.listWorktrees(proj.path);
-  if (!wt.ok) return { code: 200, body: { ok: false, error: wt.error } };
-  const found = wt.worktrees.find((w) => realPath(w.path) === target);
-  if (!found) {
-    return { code: 400, body: { ok: false, error: `${raw} — не ворктри проекта «${proj.name}» (список: ${wt.worktrees.map((w) => w.path).join(', ') || 'пусто'})` } };
-  }
-  if (found.isMain) {
-    return { code: 400, body: { ok: false, error: `${found.path} — основной чекаут проекта «${proj.name}», удалить его нельзя` } };
-  }
-  const r = await gitApi.removeWorktree(proj.path, target);
-  if (!r.ok) return { code: 200, body: { ok: false, error: r.error } };
-  TERM.remove(target); // терминалы этого ворктри больше не нужны
-  return { code: 200, body: { ok: true, path: target, project: proj.name } };
-}
+// удаление ворктри сознательно НЕ реализовано (решение Олега, follow-up #13):
+// диспетчер создаёт ворктри/терминалы/IDE, удаляет человек сам через git
 
 /* ── HTTP ────────────────────────────────────────────────────────── */
 
@@ -297,11 +279,10 @@ async function handleApi(req, res, url) {
       if (!r.ok) return json(res, 200, { ok: false, error: r.error });
       return json(res, 200, { ok: true, branches: r.branches });
     }
-    if (req.method === 'POST' && (p === '/api/worktree/create' || p === '/api/worktree/remove' || p === '/api/open/ide' || p === '/api/open/terminal')) {
+    if (req.method === 'POST' && (p === '/api/worktree/create' || p === '/api/open/ide' || p === '/api/open/terminal')) {
       let body;
       try { body = await readBody(req); } catch (e) { return json(res, 400, { ok: false, error: e.message }); }
       if (p === '/api/worktree/create') { const r = await handleCreate(body); return json(res, r.code, r.body); }
-      if (p === '/api/worktree/remove') { const r = await handleRemove(body); return json(res, r.code, r.body); }
       if (p === '/api/open/terminal') {
         // нативное окно Terminal.app для ворктри: shell и qwen (follow-up #11/#12);
         // выключается ключом terminalWindow:false — кнопки работают через панель

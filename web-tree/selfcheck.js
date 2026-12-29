@@ -471,7 +471,8 @@ function unitConfig(tmp) {
   }));
   const cfg1 = loadConfig({ explicitPath: ok });
   check('валидный конфиг читается', cfg1.projects.length === 1 && cfg1.projects[0].path === path.join(os.homedir(), 'some/path'));
-  check('редакторы сливаются по ключам', cfg1.editors.code.cli === 'code-insiders' && !!cfg1.editors.subl && !!cfg1.editors.idea, Object.keys(cfg1.editors).join(','));
+  check('встроенные редакторы: только idea (остальное — из конфига)', cfg1.editors.idea && !!cfg1.editors.myed && !cfg1.editors.subl && !cfg1.editors.zed && !cfg1.editors.cursor, Object.keys(cfg1.editors).join(','));
+  check('свой редактор перекрывает/добавляется по ключам', cfg1.editors.code.cli === 'code-insiders', cfg1.editors.code && cfg1.editors.code.cli);
   check('terminalWindow: дефолт true на macOS (false на иных ОС)', process.platform !== 'darwin' || cfg1.terminalWindow === true, String(cfg1.terminalWindow));
   check('свой редактор добавляется', cfg1.editors.myed && cfg1.editors.myed.apps[0] === 'Y');
   check('defaultEditor из конфига', cfg1.defaultEditor === 'myed');
@@ -656,7 +657,7 @@ async function main() {
     check('версия в /api/state', typeof srv.state.version === 'string');
     check('путь конфига в /api/state', srv.state.config.path === cfgPath, srv.state.config.path);
     check('источник конфига — явный', /явный/.test(srv.state.config.source || ''));
-    check('редакторы из конфига + встроенные слились', srv.state.editors.mockedit && srv.state.editors.code && srv.state.editors.subl, Object.keys(srv.state.editors).join(','));
+    check('редакторы из конфига + встроенные слились (только idea встроенный)', srv.state.editors.mockedit && srv.state.editors.idea && !srv.state.editors.subl && !srv.state.editors.zed, Object.keys(srv.state.editors).join(','));
     check('defaultEditor', srv.state.defaultEditor === 'nodemock');
     check('state.qwen: команда из конфига, cli доступен', srv.state.qwen && srv.state.qwen.command === 'bash' && srv.state.qwen.available === true, JSON.stringify(srv.state.qwen));
     check('state.qwen: rowsMultiplier из конфига', srv.state.qwen && srv.state.qwen.rowsMultiplier === 2, JSON.stringify(srv.state.qwen && srv.state.qwen.rowsMultiplier));
@@ -717,8 +718,8 @@ async function main() {
     check('beta: shipkit — слоты и очередь', wfx.shipkit && wfx.shipkit.runs[0].waiting[0].slot === 'review' && wfx.shipkit.runs[0].gates.length === 1);
     check('alpha: ворктри без ship-kit → null (бейджа нет)', wa.shipkit === null);
 
-    /* 4. ворктри create/remove */
-    section('4. ворктри: create/remove в tmp-репо');
+    /* 4. ворктри create (удаления в API нет — решено Олегом, follow-up #13) */
+    section('4. ворктри: create в tmp-репо (без remove)');
     const created = await srv.post('/api/worktree/create', { project: 'beta', branch: 'feature-y', base: 'main' });
     check('create: ok', created.body.ok === true, created.body.path);
     const yPath = created.body.path;
@@ -735,16 +736,8 @@ async function main() {
     const badName = await srv.post('/api/worktree/create', { project: 'beta', branch: 'пло..хое//имя', base: 'main' });
     check('create: мусорное имя ветки отклонено', badName.body.ok === false && (badName.status === 400 || /check-ref-format|refname/i.test(badName.body.error || '')), (badName.body.error || '').split('\n')[0]);
 
-    const rm = await srv.post('/api/worktree/remove', { project: 'beta', path: yPath });
-    check('remove: ok', rm.body.ok === true, yPath);
-    const wtList2 = await git(repoB, ['worktree', 'list', '--porcelain']);
-    check('remove: git worktree list чист', !wtList2.includes(yPath) && !fs.existsSync(yPath));
-
-    const rmMain = await srv.post('/api/worktree/remove', { project: 'beta', path: repoB });
-    check('remove: основной чекаут отклонён', rmMain.body.ok === false && /основной чекаут/.test(rmMain.body.error || ''), (rmMain.body.error || '').split('\n')[0]);
-
-    const rmAlien = await srv.post('/api/worktree/remove', { project: 'alpha', path: bFeature });
-    check('remove: чужой путь отклонён', rmAlien.body.ok === false);
+    const rmGone = await srv.post('/api/worktree/remove', { project: 'beta', path: yPath });
+    check('remove: endpoint убран → 404', rmGone.status === 404, `HTTP ${rmGone.status}`);
 
     const branchesApi = await srv.api('/api/branches?project=beta');
     check('/api/branches отдаёт локальные ветки', branchesApi.body.ok === true && branchesApi.body.branches.includes('main') && branchesApi.body.branches.includes('feature-x'), (branchesApi.body.branches || []).join(','));
@@ -772,17 +765,17 @@ async function main() {
     const ideBadPath = await srv.post('/api/open/ide', { path: '/нет/такого/пути', editor: 'nodemock', dryRun: true });
     check('несуществующий путь → 400', ideBadPath.status === 400 && /не существует/.test(ideBadPath.body.error || ''));
 
-    /* 5c. Нативное окно Terminal.app (follow-up #11/#12) — dry-run, без osascript */
-    section('5c. /api/open/terminal: dry-run скрипта привязки ворктри→окно (shell + qwen)');
+    /* 5c. Нативное окно Terminal.app (follow-up #11/#13) — dry-run, без osascript */
+    section('5c. /api/open/terminal: tty-биндинг (shell + qwen), dry-run скриптов');
     const twDry = await srv.post('/api/open/terminal', { path: repoA, dryRun: true });
-    const twScript = twDry.body && twDry.body.script ? twDry.body.script : '';
-    check('/api/open/terminal dryRun → 200 и скрипт', twDry.status === 200 && twDry.body.ok === true && twScript.length > 100, twDry.body.action);
-    check('скрипт shell: скан всех табов по маркеру web-tree:: + фокус таба', /custom title of t is "web-tree::[0-9a-f]{10}"/.test(twScript) && /set selected tab of w to t/.test(twScript) && /set index of w to 1/.test(twScript) && /return "switched"/.test(twScript));
-    check('скрипт shell: новое окно cd в ворктри + маркер (opened)', twScript.includes(`cd \\"${fs.realpathSync(repoA)}\\"`) && /set custom title of t to/.test(twScript) && /return "opened"/.test(twScript));
+    const sc = twDry.body && twDry.body.scripts ? twDry.body.scripts : {};
+    check('dryRun → 200 и три скрипта (list/focus/create)', twDry.status === 200 && twDry.body.ok === true && !!sc.list && !!sc.focus && !!sc.create, Object.keys(sc).join(','));
+    check('list: перечисляет tty + custom title всех табов всех окон', sc.list.includes('(tty of t)') && sc.list.includes('(custom title of t)') && /repeat with t in tabs of w/.test(sc.list));
+    check('create shell: cd + маркер web-tree:: + возврат tty', sc.create.includes(`cd \\"${fs.realpathSync(repoA)}\\"`) && /web-tree::[0-9a-f]{10}/.test(sc.create) && /return \(tty of t\)/.test(sc.create));
+    check('focus: поднимает окно и выбирает таб (только целые числа)', /set index of w to 1/.test(sc.focus) && /set selected tab of w to tab/.test(sc.focus));
     const twQwen = await srv.post('/api/open/terminal', { path: repoA, kind: 'qwen', dryRun: true });
-    const qScript = twQwen.body && twQwen.body.script ? twQwen.body.script : '';
-    check('скрипт qwen: маркер web-qwen:: (отдельный от shell)', /custom title of t is "web-qwen::[0-9a-f]{10}"/.test(qScript) && !/web-tree::/.test(qScript), qScript.slice(0, 80));
-    check('скрипт qwen: команда = cd && qwen-команда из конфига (тут bash-подмена)', qScript.includes(`cd \\"${fs.realpathSync(repoA)}\\" && bash`) && /return "opened"/.test(qScript));
+    const qCreate = twQwen.body.scripts.create;
+    check('create qwen: маркер web-qwen:: (отдельный от shell) + cd && qwen-команда из конфига (тут bash)', /web-qwen::[0-9a-f]{10}/.test(qCreate) && !/web-tree::/.test(qCreate) && qCreate.includes(`cd \\"${fs.realpathSync(repoA)}\\" && bash`));
     const twBadKind = await srv.post('/api/open/terminal', { path: repoA, kind: 'vim', dryRun: true });
     check('неизвестный kind → 400', twBadKind.status === 400 && /shell или qwen/.test(twBadKind.body.error || ''));
     const twBad = await srv.post('/api/open/terminal', { path: '/нет/такого/пути', dryRun: true });

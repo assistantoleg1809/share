@@ -8,7 +8,7 @@
 
   const POLL_MS = 4000;
   const BASE_FONT = 14;
-  const CLIENT_VERSION = '1.9.0'; // синхронно с package.json; selfcheck сверяет с сервером
+  const CLIENT_VERSION = '1.10.0'; // синхронно с package.json; selfcheck сверяет с сервером
   const RELOAD_KEY = 'webtree.autoreload'; // loop-guard автообновления вкладки
 
   async function api(path, opts) {
@@ -489,16 +489,8 @@
       createBtn.title = 'новая ветка и чекаут на базе текущей';
       createBtn.addEventListener('click', () => this.openCreateModal(project, w.branch || 'main'));
       row2.appendChild(createBtn);
-
-      if (!w.isMain) {
-        const rmBtn = el('button', 'btn danger', '✕ удалить ворктри');
-        rmBtn.addEventListener('click', () => this.openRemoveModal(project, w));
-        row2.appendChild(rmBtn);
-      } else {
-        const hint = el('span', 'muted', 'основной чекаут удалить нельзя');
-        hint.title = 'удаление доступно только для linked worktree';
-        row2.appendChild(hint);
-      }
+      // удаление ворктри — не задача этого диспетчера (решение Олега, follow-up #13):
+      // создаём ворктри/терминалы/IDE, удаляет человек сам через git
       actions.appendChild(row2);
       root.appendChild(actions);
 
@@ -760,44 +752,6 @@
           this.toast(`создано: ${b.branch} → ${b.path}`, 'ok');
           this.expanded.add(project);
           this.selected = { project, path: b.path };
-          await this.pollNow();
-        } else {
-          errBox.textContent = b.error || 'неизвестная ошибка';
-          errBox.hidden = false;
-          submit.disabled = false;
-        }
-      });
-    },
-
-    openRemoveModal(project, w) {
-      const content = el('div', 'modal-body');
-      const errBox = el('div', 'form-error');
-      errBox.hidden = true;
-      content.appendChild(el('div', '', `Удалить ворктри «${w.branch || 'detached'}»?`));
-      const pathEl = el('div', 'path mono');
-      pathEl.textContent = w.path;
-      content.appendChild(pathEl);
-      const note = el('div', 'muted small', 'ветка останется в репозитории; изменения не зафиксированы — git откажется удалять dirty-ворктри');
-      content.appendChild(note);
-      content.appendChild(errBox);
-      const row = el('div', 'row');
-      const submit = el('button', 'btn danger', 'удалить');
-      const cancel = el('button', 'btn', 'отмена');
-      cancel.addEventListener('click', () => back.remove());
-      row.appendChild(submit);
-      row.appendChild(cancel);
-      content.appendChild(row);
-      const back = this._modal('удаление ворктри', content);
-      submit.addEventListener('click', async () => {
-        submit.disabled = true;
-        errBox.hidden = true;
-        const r = await post('/api/worktree/remove', { project, path: w.path });
-        const b = r.body || {};
-        if (b.ok) {
-          back.remove();
-          this.toast('удалено: ' + b.path, 'ok');
-          if (global.TermUI && global.TermUI.dropFor) global.TermUI.dropFor(w.path); // сессия ворктри больше не нужна
-          if (this.selected && this.selected.path === w.path) this.selected = null;
           await this.pollNow();
         } else {
           errBox.textContent = b.error || 'неизвестная ошибка';
