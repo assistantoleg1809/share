@@ -131,13 +131,16 @@ async function makeRepoB(dir) {
   return wt;
 }
 
-/** Фикстура ship-kit: слоты всех статусов + журнал с FAILURE + токен гейта в полёте. */
+/** Фикстура ship-kit: интро прогона + слоты всех статусов + журнал с FAILURE + токен гейта в полёте. */
 function writeShipKitFixture(wtPath) {
   const dir = path.join(wtPath, '.qwen', 'tmp', 'ship-kit');
   fs.mkdirSync(path.join(dir, 'PRJ-42'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'gates'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'PRJ-42', 'plan.md'), [
     '# план PRJ-42',
+    '',
+    'Прогон конвейера: тикет → прод. Закрыть слоты по очереди.',
+    'Вторая строка интро для демо.',
     '',
     '## Реестр слотов',
     '',
@@ -436,6 +439,22 @@ function unitShipKit(tmp) {
   check('журнал — последние 5 строк, FAILURE на месте', r && r.journal.length === 5 && /FAILURE/.test(r.journal[3].text));
   check('токены гейтов в полёте', r && r.gates.length === 1 && r.gates[0].slot === 'deploy' && sk.gatesInFlight === 1);
   check('totalWaiting', sk && sk.totalWaiting === 1);
+  check('intro прогона распознан (до «## », кап 200)', r && typeof r.intro === 'string' && r.intro.startsWith('Прогон конвейера') && r.intro.includes('Вторая строка'), JSON.stringify(r && r.intro));
+  check('атрибут «п.» доезжает до слота как att', r && r.slots[0].att === '1' && r.slots[2].att === '3', JSON.stringify(r && r.slots.map((s) => s.att)));
+  // план без интро (сразу «## Реестр слотов») → intro null
+  const dirNI = path.join(wt, '.qwen', 'tmp', 'ship-kit', 'PRJ-NI');
+  fs.mkdirSync(dirNI, { recursive: true });
+  fs.writeFileSync(path.join(dirNI, 'plan.md'), [
+    '## Реестр слотов',
+    '',
+    '| слот | статус | чего ждёт | п. |',
+    '| --- | --- | --- | --- |',
+    '| solo | открыт | — | 1 |',
+    '',
+  ].join('\n'));
+  const sk2 = scanShipKit(wt);
+  const rNI = sk2.runs.find((x) => x.key === 'PRJ-NI');
+  check('прогон без интро → intro null', !!rNI && rNI.intro === null && rNI.slotsTotal === 1, JSON.stringify(rNI && rNI.intro));
   const none = scanShipKit(path.join(tmp, 'нет-shipkit'));
   check('ворктри без ship-kit → null (UI тихо)', none === null);
 }
@@ -443,7 +462,9 @@ function unitShipKit(tmp) {
 async function terminalChecks(srv, cwdA, cwdBwt, label) {
   section(`6. терминал (${label})`);
 
-  const c1 = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(cwdA)}&cols=100&rows=30`);
+  // запуск сессии кнопкой = осознанное действие (switch=1): без switch сервер
+  // не создаёт сессий на пассивное подключение (селект по дереву не спавнит процессы)
+  const c1 = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(cwdA)}&cols=100&rows=30&switch=1`);
   const hello = await waitUntil(() => c1.ops.find((o) => o.op === 'hello'), 4000);
   check('hello-оп при подключении', !!hello, hello && `mode=${hello.mode} cols=${hello.cols} rows=${hello.rows}`);
 
@@ -477,7 +498,7 @@ async function terminalChecks(srv, cwdA, cwdBwt, label) {
   check('terminalAlive в /api/tree', wA.terminalAlive === true);
 
   // смерть через exit + ввод в мёртвую сессию (дропы, не молчание)
-  const c3 = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(cwdBwt)}`);
+  const c3 = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(cwdBwt)}&switch=1`);
   await waitUntil(() => c3.ops.find((o) => o.op === 'hello'), 4000);
   c3.send('exit\r');
   const dead = await waitUntil(() => c3.ops.find((o) => o.op === 'status' && o.alive === false), 10000);
@@ -648,6 +669,14 @@ async function main() {
     const ideBadPath = await srv.post('/api/open/ide', { path: '/нет/такого/пути', editor: 'nodemock', dryRun: true });
     check('несуществующий путь → 400', ideBadPath.status === 400 && /не существует/.test(ideBadPath.body.error || ''));
 
+    /* 5b. Ф3: настройка с агентом */
+    section('5b. «Настроить с агентом»: /agent-setup-prompt');
+    const promptRes = await fetch(`http://127.0.0.1:${srv.port}/agent-setup-prompt`);
+    const promptText = await promptRes.text();
+    check('/agent-setup-prompt → 200 и text/markdown', promptRes.status === 200 && (promptRes.headers.get('content-type') || '').includes('text/markdown'), promptRes.headers.get('content-type'));
+    check('промпт самодостаточен (схема конфига вложена)', ['projects', 'editors', 'qwen', 'project-tree.json', 'defaultEditor'].every((m) => promptText.includes(m)), `длина ${promptText.length}`);
+    check('промпт не просит агента пушить и не упоминает git push', !/git push/.test(promptText));
+
     /* 6. терминал */
     await terminalChecks(srv, repoA, bFeature, `авто-режим = ${srv.state.terminalMode}`);
 
@@ -655,7 +684,7 @@ async function main() {
        (команда qwen подменена на bash — живой qwen не запускаем) */
     section('6b. Qwen-сессия (kind=qwen, подмена команды на bash)');
     {
-      const cq = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(repoA)}&kind=qwen&cols=100&rows=30`);
+      const cq = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(repoA)}&kind=qwen&cols=100&rows=30&switch=1`);
       const helloQ = await waitUntil(() => cq.ops.find((o) => o.op === 'hello'), 4000);
       check('hello-оп с kind=qwen', !!helloQ && helloQ.kind === 'qwen', helloQ && `kind=${helloQ.kind}`);
       cq.send('echo QWEN_OK\r');
@@ -665,9 +694,9 @@ async function main() {
       const wAq = tQ.body.tree[0].worktrees[0];
       check('terminalAlive в /api/tree отражает qwen-сессию', wAq.terminalAlive === true);
 
-      // одна живая сессия на ворктри: открытие «терминала» в той же cwd
-      // перезапускает сессию с kind=shell
-      const cs = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(repoA)}&kind=shell`);
+      // одна живая сессия на ворктри: осознанное переключение «терминала»
+      // в той же cwd (switch=1) перезапускает сессию с kind=shell
+      const cs = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(repoA)}&kind=shell&switch=1`);
       const helloS = await waitUntil(() => cs.ops.find((o) => o.op === 'hello'), 4000);
       check('переключение типа: hello kind=shell', !!helloS && helloS.kind === 'shell', helloS && `kind=${helloS.kind}`);
       const deadQ = await waitUntil(() => cq.ops.some((o) => o.op === 'status' && o.alive === false), 8000);
@@ -707,7 +736,7 @@ async function main() {
       const srv3 = await ServerUnderTest.start(cfgPath3);
       const st3 = await srv3.api('/api/state');
       check('state.qwen.available=false при отсутствии cli', st3.body.qwen && st3.body.qwen.available === false, JSON.stringify(st3.body.qwen));
-      const cb = await WSClient.connect(srv3.port, `/term?cwd=${encodeURIComponent(repoA)}&kind=qwen`);
+      const cb = await WSClient.connect(srv3.port, `/term?cwd=${encodeURIComponent(repoA)}&kind=qwen&switch=1`);
       const msgB = await waitUntil(() => {
         const e = cb.ops.find((o) => o.op === 'error');
         if (e && /не найдено/.test(e.message || '')) return e.message;
@@ -723,6 +752,85 @@ async function main() {
       cb.close();
       await srv3.stop();
     }
+
+    /* 6d. Ф1: параллельные сессии, пассивный attach без рестарта, switch/op start */
+    section('6d. параллельные сессии по ворктри + пассивный attach (Ф1)');
+    {
+      // две параллельные сессии на двух ворктри одного сервера
+      const qa = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(repoA)}&kind=qwen&switch=1`);
+      await waitUntil(() => qa.ops.find((o) => o.op === 'hello' && o.alive === true), 5000);
+      qa.send('echo MARKER_A\r');
+      const gotA = await waitUntil(() => qa.text.includes('MARKER_A'), 10000);
+      check('6d: сессия A (qwen-подмена) живёт', !!gotA);
+
+      const sb = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(bFeature)}&kind=shell&switch=1`);
+      await waitUntil(() => sb.ops.find((o) => o.op === 'hello' && o.alive === true), 5000);
+      sb.send('echo MARKER_B\r');
+      const gotB = await waitUntil(() => sb.text.includes('MARKER_B'), 10000);
+      check('6d: параллельная сессия B (shell) живёт одновременно', !!gotB);
+
+      const treeP = await srv.api('/api/tree');
+      const alphaP = treeP.body.tree.find((p) => p.name === 'alpha');
+      const betaP = treeP.body.tree.find((p) => p.name === 'beta');
+      const alphaAlive = alphaP.worktrees[0].terminalAlive;
+      const betaAlive = betaP.worktrees.find((w) => w.branch === 'feature-x').terminalAlive;
+      check('6d: обе сессии живы в одном /api/tree', alphaAlive === true && betaAlive === true, `alpha=${alphaAlive} beta=${betaAlive}`);
+
+      // пассивный attach НЕ рестартит живую сессию: kind из hello = фактический
+      qa.send('echo PERSIST1\r');
+      await waitUntil(() => qa.text.includes('PERSIST1'), 8000);
+      const beforeDeaths = qa.ops.filter((o) => o.op === 'status' && o.alive === false).length;
+      const passive = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(repoA)}&kind=shell`);
+      const helloP = await waitUntil(() => passive.ops.find((o) => o.op === 'hello'), 5000);
+      check('6d: пассивный attach — hello несёт фактический kind=qwen', !!helloP && helloP.kind === 'qwen', helloP && `kind=${helloP.kind} sessionless=${helloP.sessionless}`);
+      check('6d: пассивный attach не убил живую qwen (статусов смерти не добавилось)',
+        qa.ops.filter((o) => o.op === 'status' && o.alive === false).length === beforeDeaths);
+      const snapP = await waitUntil(() => passive.text.includes('PERSIST1'), 5000);
+      check('6d: снапшот с историей пришёл пассивному клиенту', !!snapP);
+      passive.send('echo PERSIST2\r');
+      const p2 = await waitUntil(() => passive.text.includes('PERSIST2'), 10000);
+      check('6d: пассивный клиент работает с той же сессией', !!p2);
+
+      // switch=1 — осознанное переключение: старому клиенту смерть, новая shell
+      const switched = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(repoA)}&kind=shell&switch=1`);
+      const helloS2 = await waitUntil(() => switched.ops.find((o) => o.op === 'hello' && o.kind === 'shell'), 5000);
+      check('6d: switch=1 переключает тип (hello kind=shell)', !!helloS2 && helloS2.kind === 'shell', helloS2 && `kind=${helloS2.kind}`);
+      const qwenDied = await waitUntil(() => {
+        const st = qa.ops.filter((o) => o.op === 'status' && o.alive === false);
+        return st.length > beforeDeaths ? st[st.length - 1] : null;
+      }, 8000);
+      check('6d: старому qwen-клиенту пришёл статус смерти при switch', !!qwenDied, qwenDied && qwenDied.reason);
+      switched.send('echo SWITCH_OK\r');
+      const swOk = await waitUntil(() => switched.text.includes('SWITCH_OK'), 10000);
+      check('6d: сессия после switch работает', !!swOk);
+
+      // op start: переключение обратно через оп с тем же соединением;
+      // сервер отвечает status {kind, alive} — по нему клиент узнаёт новый тип
+      switched.sendOp({ op: 'start', kind: 'qwen' });
+      const backQ = await waitUntil(() => switched.ops.find((o) => o.op === 'status' && o.kind === 'qwen' && o.alive === true), 8000);
+      check('6d: op start переключает тип (status kind=qwen, alive)', !!backQ);
+      switched.send('echo START_OK\r');
+      const startOk = await waitUntil(() => switched.text.includes('START_OK'), 10000);
+      check('6d: сессия после op start работает', !!startOk);
+
+      // пассивное подключение к ворктри БЕЗ сессии: sessionless-hello, процессы не спавнятся
+      const sess = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(repoB)}`);
+      const helloLess = await waitUntil(() => sess.ops.find((o) => o.op === 'hello' && o.sessionless === true), 5000);
+      check('6d: пассивный attach без сессии → sessionless-hello (процесс не спавнится)', !!helloLess && helloLess.alive === false, helloLess && JSON.stringify({ sessionless: helloLess.sessionless, alive: helloLess.alive }));
+      sess.sendOp({ op: 'start', kind: 'shell' });
+      const started = await waitUntil(() => sess.ops.find((o) => o.op === 'hello' && o.sessionless === undefined && o.alive === true), 8000);
+      check('6d: op start из sessionless поднимает сессию (настоящий hello alive)', !!started);
+      sess.send('echo FRESH_OK\r');
+      const freshOk = await waitUntil(() => sess.text.includes('FRESH_OK'), 10000);
+      check('6d: сессия из sessionless по op start работает', !!freshOk);
+
+      qa.close();
+      sb.close();
+      passive.close();
+      switched.close();
+      sess.close();
+    }
+
     if (srv.state.tmuxAvailable) {
       console.log('  ℹ tmux найден: авто-режим уже проверен как tmux');
     } else {

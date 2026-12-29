@@ -4,6 +4,13 @@
  * fit-to-width для режимов без ресайза (expect: pty фиксированной ширины),
  * счётчики кадров и дропов (ввод в мёртвую сессию не молчит).
  *
+ * Сессии живут ПАРАЛЛЕЛЬНО по ворктри: TermUI — реестр соединений
+ * (Map cwd → SessionConn), активная — та, чей ворктри выбран в дереве.
+ * Переключение = мгновенный re-attach к локальной модели (история на
+ * месте), фоновые сессии копят вывод без DOM-рендера. Клик по дереву
+ * никогда не убивает живую qwen-сессию: убить/сменить тип — только
+ * осознанные кнопки (op start / op kill).
+ *
  * Грабли, учтённые здесь:
  *  (г) чтение истории вверх не дёргает скролл: автоскролл включён только
  *      когда пользователь у нижнего края;
@@ -12,6 +19,8 @@
  *      масштаб «мигает»);
  *  (е) вставленный текст, похожий на JSON-op протокола, разбивается на
  *      два кадра — вставка никогда не интерпретируется как команда протокола.
+ *  (ж) kind активной сессии берётся из hello сервера, не из URL — пассивное
+ *      подключение может попасть в сессию другого типа.
  */
 (function (global) {
   'use strict';
@@ -150,15 +159,22 @@
   }
 
   const TermUI = {
-    ws: null,
-    model: null,
+    conns: new Map(), // cwd → SessionConn (сессии всех ворктри живут параллельно)
+    active: null,     // cwd активной сессии — той, что показывает панель
     view: null,
-    cwd: null,
-    kind: null,
-    mode: null,
-    alive: null,
-    fixedCols: null,
-    counters: { sent: 0, rx: 0, frames: 0, dropped: 0 },
+    panel: null,
+    panelOpen: false,
+
+    /** Модель активной сессии — TermView рендерит только её. */
+    get model() {
+      const c = this.activeConn();
+      return c ? c.model : null;
+    },
+
+    activeConn() {
+      if (this.active == null) return null;
+      return this.conns.get(this.active) || null;
+    },
 
     init() {
       this.view = new TermView();
@@ -178,123 +194,282 @@
       this._updateCounters();
     },
 
+    /** Осознанный запуск/переключение кнопкой: серверу уходит switch=1. */
     open(cwd, kind) {
       kind = kind === 'qwen' ? 'qwen' : 'shell';
-      if (this.cwd === cwd && this.kind === kind && this.ws && this.ws.readyState <= WebSocket.OPEN) {
-        this.panel.hidden = false;
+      this.panel.hidden = false;
+      this.panelOpen = true;
+      this._setActive(cwd);
+      const conn = this.conns.get(cwd);
+      if (conn && conn.ws && conn.ws.readyState <= WebSocket.OPEN) {
+        if (conn.sessionless) {
+          // пассивное подключение без сессии: запуск через op start
+          conn.ws.send(JSON.stringify({ op: 'start', kind }));
+          return;
+        }
+        if (conn.kind === kind && conn.alive !== false) {
+          this._syncToolbar(conn);
+          this.view.reset(conn.model);
+          if (conn.mode !== 'tmux' && conn.fixedCols) this.view.fitFixed(conn.fixedCols);
+          this.body.focus();
+          return;
+        }
+        conn.ws.send(JSON.stringify({ op: 'start', kind })); // смена типа = рестарт на сервере
+        if (conn.kind !== kind) { conn.kind = kind; this._onKindChanged(conn); }
+        this.view.reset(conn.model);
         this.body.focus();
         return;
       }
-      this._disconnect();
-      this.cwd = cwd;
-      this.kind = kind;
-      this.model = new global.TermModel();
-      this.view.reset(this.model);
-      this.mode = null;
-      this.alive = null;
-      this.fixedCols = null;
-      this.counters = { sent: 0, rx: 0, frames: 0, dropped: 0 };
-      this.panel.hidden = false;
+      if (conn) this._dropConnRecord(cwd); // мёртвый сокет — чистим запись, историю не теряем
+      const fresh = this._newConn(cwd, kind);
+      this._connect(fresh, { switch: true });
+      this.body.focus();
+    },
+
+    /** Следование за выбором ворктри в дереве — только при открытой панели. */
+    showFor(cwd) {
+      if (!this.panelOpen) return;
+      const conn = this.conns.get(cwd);
+      if (conn && conn.ws && conn.ws.readyState <= WebSocket.OPEN && !conn.sessionless) {
+        // re-attach: модель и история этой сессии на месте, qwen не трогаем
+        this._setActive(cwd);
+        this._syncToolbar(conn);
+        this.view.reset(conn.model);
+        this.view.remeasure();
+        if (conn.mode !== 'tmux' && conn.fixedCols) this.view.fitFixed(conn.fixedCols);
+        this.view.render();
+        document.getElementById('term-dead').hidden = conn.alive !== false;
+        this._updateCounters();
+        this.body.focus();
+        return;
+      }
+      // активной сессии с живым соединением нет — пустое состояние
+      this._setActive(cwd);
+      this.view.reset(null);
+      this._syncToolbar(null);
+      const aliveInTree = global.App && global.App.treeHasTerminalAlive
+        ? global.App.treeHasTerminalAlive(cwd)
+        : false;
+      if (conn && conn.dead && conn.deadReason) {
+        // сессия умерла в фоне — модель локальна, показываем причину
+        this._renderEmptyState('сессия завершена — ' + conn.deadReason, conn, []);
+        return;
+      }
+      const buttons = [];
+      if (aliveInTree) {
+        buttons.push({ label: 'подключиться к живой сессии', act: () => this._connectPassive(cwd) });
+      }
+      buttons.push({ label: '⌨ терминал', act: () => this.open(cwd, 'shell'), warn: aliveInTree ? 'в этом ворктри живая сессия — запуск другого типа перезапустит её' : '' });
+      buttons.push({ label: '🤖 Qwen-сессия', act: () => this.open(cwd, 'qwen'), warn: aliveInTree ? 'в этом ворктри живая сессия — запуск другого типа перезапустит её' : '' });
+      this._renderEmptyState(
+        aliveInTree ? 'здесь живёт сессия (открыта из другой вкладки или до перезагрузки страницы)'
+          : 'сессии нет в этом ворктри — запусти кнопкой',
+        null,
+        buttons
+      );
+    },
+
+    /** Скрыть панель: соединения НЕ рвём — вернулся, всё на месте. */
+    hide() { this.panel.hidden = true; this.panelOpen = false; },
+
+    focus() { if (!this.panel.hidden) this.body.focus(); },
+
+    /** Удаление ворктри: прибить клиентскую сессию и убрать из реестра. */
+    dropFor(cwd) {
+      const conn = this.conns.get(cwd);
+      if (!conn) return;
+      if (conn.ws) { try { conn.ws.onclose = null; conn.ws.close(); } catch (e) { /* ignore */ } }
+      this.conns.delete(cwd);
+      if (this.active === cwd) {
+        this.active = null;
+        this.view.reset(null);
+        this._renderEmptyState('ворктри удалён — сессия закрыта');
+        this._syncToolbar(null);
+      }
+    },
+
+    _newConn(cwd, kind) {
+      const conn = {
+        cwd,
+        kind,
+        ws: null,
+        model: new global.TermModel(),
+        mode: null,
+        alive: null,
+        fixedCols: null,
+        sessionless: false,
+        dead: false,
+        deadReason: null,
+        lastError: null,
+        counters: { sent: 0, rx: 0, frames: 0, dropped: 0 },
+      };
+      this.conns.set(cwd, conn);
+      return conn;
+    },
+
+    _dropConnRecord(cwd) {
+      const conn = this.conns.get(cwd);
+      if (conn && conn.ws) { try { conn.ws.onclose = null; conn.ws.close(); } catch (e) { /* ignore */ } }
+      this.conns.delete(cwd);
+    },
+
+    _connect(conn, { switch: switchReq = false } = {}) {
+      this.view.reset(conn.model);
       this.view.remeasure(); // при hidden макет нулевой — мерим после показа
-      document.getElementById('term-path').textContent = cwd;
-      document.getElementById('term-path').title = cwd;
+      this._syncToolbar(conn);
       this._setStatus('connect', 'подключение…');
-      document.getElementById('term-mode').textContent = kind === 'qwen' ? 'Qwen-сессия' : 'терминал';
+      document.getElementById('term-mode').textContent = conn.kind === 'qwen' ? 'Qwen-сессия' : 'терминал';
       document.getElementById('term-dead').hidden = true;
 
       const g = this.view.grid();
-      const url = `ws://${location.host}/term?cwd=${encodeURIComponent(cwd)}&kind=${kind}&cols=${g.cols}&rows=${g.rows}`;
+      const url = `ws://${location.host}/term?cwd=${encodeURIComponent(conn.cwd)}&kind=${conn.kind}&cols=${g.cols}&rows=${g.rows}` +
+        (switchReq ? '&switch=1' : '');
       try {
-        this.ws = new WebSocket(url);
+        conn.ws = new WebSocket(url);
       } catch (e) {
         this._setStatus('err', 'WebSocket: ' + e.message);
         return;
       }
-      this.ws.onmessage = (e) => this._onFrame(e.data);
-      this.ws.onopen = () => { this._setStatus('open', 'живое соединение'); };
-      this.ws.onclose = (e) => {
-        this._setStatus('closed', `соединение закрыто${e.reason ? ': ' + e.reason : ''} (${e.code})`);
-        this._showDead('нет соединения — «⟳» переподключит');
+      conn.ws.onmessage = (e) => this._onFrame(conn, e.data);
+      conn.ws.onopen = () => { if (this.active === conn.cwd) this._setStatus('open', 'живое соединение'); };
+      conn.ws.onclose = (e) => {
+        conn.ws = null; // сокет мёртв; модель и история локальна
+        if (this.active === conn.cwd) {
+          this._setStatus('closed', `соединение закрыто${e.reason ? ': ' + e.reason : ''} (${e.code})`);
+          this._renderEmptyState('нет соединения — «⟳» переподключит', conn);
+        }
       };
-      this.ws.onerror = () => {};
-      this.body.focus();
+      conn.ws.onerror = () => {};
       this._updateCounters();
     },
 
-    hide() { this.panel.hidden = true; this._disconnect(); },
-    focus() { if (!this.panel.hidden) this.body.focus(); },
+    /** Пассивное подключение к живой сессии (kind узнается из hello сервера). */
+    _connectPassive(cwd) {
+      let conn = this.conns.get(cwd);
+      if (!conn) conn = this._newConn(cwd, 'shell');
+      this._setActive(cwd);
+      this._connect(conn, { switch: false });
+    },
 
-    _disconnect() {
-      if (this.ws) { try { this.ws.onclose = null; this.ws.onerror = null; this.ws.close(); } catch (e) { /* ignore */ } this.ws = null; }
-      this.cwd = null;
+    _setActive(cwd) {
+      this.active = cwd;
+      this.panel.hidden = false;
+      this.panelOpen = true;
+    },
+
+    _syncToolbar(conn) {
+      const pathEl = document.getElementById('term-path');
+      pathEl.textContent = conn ? conn.cwd : '(сессия не выбрана)';
+      pathEl.title = conn ? conn.cwd : '';
+      const modeEl = document.getElementById('term-mode');
+      if (!conn) { modeEl.textContent = 'режим: —'; return; }
+      modeEl.textContent = (conn.kind === 'qwen' ? 'Qwen-сессия' : 'терминал') + (conn.mode ? ' · ' + conn.mode : '');
+      this.panel.dataset.mode = conn.mode || '';
+    },
+
+    _onKindChanged(conn) {
+      // тип сменился op-ом: сбрасываем локальную картину — сервер начал новую сессию
+      conn.model.reset();
+      conn.mode = null;
+      conn.alive = null;
+      conn.fixedCols = null;
+      conn.sessionless = false;
+      conn.dead = false;
+      conn.deadReason = null;
+      this.view.reset(conn.model);
+      if (this.active === conn.cwd) this._syncToolbar(conn);
     },
 
     restart() {
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.ws.send('{"op":"restart"}');
-        this.model.reset();
-        this.view.reset(this.model);
-      } else if (this.cwd) {
-        const cwd = this.cwd;
-        const kind = this.kind;
-        this.open(cwd, kind); // сервер умер или закрыл соединение — переподключаемся
+      const conn = this.activeConn();
+      if (!conn) return;
+      if (conn.ws && conn.ws.readyState === WebSocket.OPEN && !conn.sessionless) {
+        conn.ws.send('{"op":"restart"}');
+        conn.model.reset();
+        this.view.reset(conn.model);
+      } else if (conn.cwd) {
+        this.open(conn.cwd, conn.kind); // сервер умер или закрыл соединение — переподключаемся
       }
     },
 
     kill() {
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send('{"op":"kill"}');
+      const conn = this.activeConn();
+      if (conn && conn.ws && conn.ws.readyState === WebSocket.OPEN) conn.ws.send('{"op":"kill"}');
     },
 
-    _onFrame(text) {
-      this.counters.frames++;
-      this.counters.rx += text.length;
+    _onFrame(conn, text) {
+      conn.counters.frames++;
+      conn.counters.rx += text.length;
       if (text.charCodeAt(0) === 0x7b) {
         try {
           const o = JSON.parse(text);
           if (o && typeof o === 'object' && typeof o.op === 'string') {
-            this._onOp(o);
-            this._updateCounters();
+            this._onOp(conn, o);
+            if (this.active === conn.cwd) this._updateCounters();
             return;
           }
         } catch (e) { /* не op — обычный вывод */ }
       }
-      this.model.write(text);
-      this.view.render();
-      this._updateCounters();
+      conn.model.write(text);
+      // DOM-рендер только активной сессии: фоновые копят вывод в своих моделях
+      if (this.active === conn.cwd) {
+        this.view.render();
+        this._updateCounters();
+      }
     },
 
-    _onOp(o) {
+    _onOp(conn, o) {
+      const isActive = this.active === conn.cwd;
       switch (o.op) {
         case 'hello':
-          this.mode = o.mode;
-          this.alive = o.alive;
-          this.kind = o.kind === 'qwen' ? 'qwen' : 'shell';
-          this.panel.dataset.mode = o.mode;
-          document.getElementById('term-mode').textContent = (this.kind === 'qwen' ? 'Qwen-сессия' : 'терминал') + ' · ' + o.mode;
-          if (o.mode === 'tmux') {
-            this.fixedCols = null;
-            this._sendResize();
-          } else {
-            this.fixedCols = (o.cols || 80);
-            this.view.fitFixed(this.fixedCols);
+          conn.mode = o.mode;
+          conn.alive = !!o.alive;
+          if (o.sessionless) {
+            conn.sessionless = true;
+            conn.alive = false;
+            conn.deadReason = o.reason || 'сессии нет';
+            if (isActive) this._renderEmptyState(conn.deadReason, conn);
+            break;
           }
-          this._updateAlive();
+          // kind берём из hello: пассивное подключение могло попасть в сессию другого типа
+          conn.kind = o.kind === 'qwen' ? 'qwen' : 'shell';
+          if (isActive) {
+            this.panel.dataset.mode = o.mode;
+            document.getElementById('term-mode').textContent = (conn.kind === 'qwen' ? 'Qwen-сессия' : 'терминал') + ' · ' + o.mode;
+          }
+          if (o.mode === 'tmux') {
+            conn.fixedCols = null;
+            if (isActive) this._sendResize(conn);
+          } else {
+            conn.fixedCols = (o.cols || 80);
+            if (isActive) this.view.fitFixed(conn.fixedCols);
+          }
+          if (isActive) this._updateAlive(conn, o.alive ? null : 'сессия не жива');
           break;
         case 'status':
-          this.alive = !!o.alive;
-          this._updateAlive(o.reason);
+          conn.alive = !!o.alive;
+          // kind приходит и в status: сервер мог рестартовать сессию другим типом (op start)
+          if (o.kind) conn.kind = o.kind === 'qwen' ? 'qwen' : 'shell';
+          if (!o.alive) { conn.dead = true; conn.deadReason = o.reason || null; }
+          if (o.sessionless) conn.sessionless = true;
+          if (isActive) {
+            this._syncToolbar(conn);
+            this._updateAlive(conn, o.reason);
+          }
           break;
         case 'error':
-          // честная деградация, не молчание (например: cli qwen не найден)
-          this._setStatus('err', String(o.message || 'ошибка'));
-          this._showDead(String(o.message || 'ошибка'));
+          conn.lastError = String(o.message || 'ошибка');
+          if (isActive) {
+            this._setStatus('err', conn.lastError);
+            this._showDead(conn.lastError);
+          }
           break;
         default: break;
       }
     },
 
-    _updateAlive(reason) {
-      if (this.alive) {
+    _updateAlive(conn, reason) {
+      if (conn.alive) {
         this._setStatus('alive', 'сессия жива');
         document.getElementById('term-dead').hidden = true;
       } else {
@@ -303,10 +478,36 @@
       }
     },
 
+    /** Пустое состояние панели: текст причины + кнопки запуска (если уместны). */
+    _renderEmptyState(msg, conn, buttons) {
+      const box = document.getElementById('term-dead');
+      box.textContent = '';
+      box.appendChild(document.createTextNode(msg || ''));
+      const cwd = (conn && conn.cwd) || this.active;
+      const list = buttons || (cwd ? [
+        { label: '⌨ терминал', act: () => this.open(cwd, 'shell') },
+        { label: '🤖 Qwen-сессия', act: () => this.open(cwd, 'qwen') },
+      ] : []);
+      if (list.length) {
+        const row = document.createElement('div');
+        row.className = 'term-dead-actions';
+        for (const b of list) {
+          const btn = document.createElement('button');
+          btn.className = 'btn sm';
+          btn.textContent = b.label;
+          if (b.warn) btn.title = b.warn;
+          btn.addEventListener('click', b.act);
+          row.appendChild(btn);
+        }
+        box.appendChild(row);
+      }
+      box.hidden = false;
+    },
+
     _showDead(msg) {
-      const el = document.getElementById('term-dead');
-      el.textContent = msg;
-      el.hidden = false;
+      const box = document.getElementById('term-dead');
+      box.textContent = msg;
+      box.hidden = false;
     },
 
     _setStatus(kind, text) {
@@ -316,38 +517,43 @@
     },
 
     _updateCounters() {
-      const c = this.counters;
-      const parts = [`↑${c.sent}`, `↓${c.rx}`, `кадров ${c.frames}`];
-      if (c.dropped) parts.push(`дроп ${c.dropped}`);
-      document.getElementById('term-counters').textContent = parts.join(' · ');
+      const c = this.activeConn();
+      const el = document.getElementById('term-counters');
+      if (!c) { el.textContent = ''; return; }
+      const parts = [`↑${c.counters.sent}`, `↓${c.counters.rx}`, `кадров ${c.counters.frames}`];
+      if (c.counters.dropped) parts.push(`дроп ${c.counters.dropped}`);
+      el.textContent = parts.join(' · ');
     },
 
     _sendRaw(b) {
-      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-        this.counters.dropped += b.length;
+      const conn = this.activeConn();
+      if (!conn || !conn.ws || conn.ws.readyState !== WebSocket.OPEN) {
+        if (conn) conn.counters.dropped += b.length;
         this._updateCounters();
         return;
       }
-      if (this.alive === false) {
-        this.counters.dropped += b.length;
+      if (conn.alive === false) {
+        conn.counters.dropped += b.length;
         this._updateCounters();
         this._showDead('сессия завершена — вводу некуда');
         return;
       }
-      this.ws.send(b);
-      this.counters.sent += b.length;
+      conn.ws.send(b);
+      conn.counters.sent += b.length;
       this._updateCounters();
     },
 
-    _sendResize() {
-      if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.mode !== 'tmux') return;
+    _sendResize(conn) {
+      if (!conn.ws || conn.ws.readyState !== WebSocket.OPEN || conn.mode !== 'tmux') return;
       const g = this.view.grid();
-      this.ws.send(JSON.stringify({ op: 'resize', cols: g.cols, rows: g.rows }));
+      conn.ws.send(JSON.stringify({ op: 'resize', cols: g.cols, rows: g.rows }));
     },
 
     _onPanelResize() {
-      if (this.mode === 'tmux') this._sendResize();
-      else if (this.fixedCols) this.view.fitFixed(this.fixedCols);
+      const conn = this.activeConn();
+      if (!conn) return;
+      if (conn.mode === 'tmux') this._sendResize(conn);
+      else if (conn.fixedCols) this.view.fitFixed(conn.fixedCols);
       this.view.render();
     },
 

@@ -20,15 +20,27 @@ const path = require('path');
 
 const SHIPKIT_DIR = path.join('.qwen', 'tmp', 'ship-kit');
 
-/** Разбор plan.md → {slots, journal}. Толерантен к мусорным строкам. */
+/** Разбор plan.md → {intro, slots, journal}. Толерантен к мусорным строкам.
+ *  intro — человеческое интро прогона (текст до первой секции «## », без
+ *  заголовка «# …», первые ≤2 непустые строки, кап 200 символов) — чтобы в UI
+ *  читалось, что за прогон, без знания внутренностей ship-kit. */
 function parsePlan(text) {
   const slots = [];
   const journal = [];
+  let intro = null;
   let sec = null;
+  const introLines = [];
+  let introDone = false;
   for (const ln of String(text || '').split('\n')) {
-    if (/^##\s*Реестр слотов/.test(ln)) { sec = 'reg'; continue; }
-    if (/^##\s*Журнал/.test(ln)) { sec = 'log'; continue; }
-    if (/^##\s/.test(ln)) { sec = null; continue; }
+    if (/^##\s/.test(ln)) { introDone = true; sec = /^##\s*Реестр слотов/.test(ln) ? 'reg' : /^##\s*Журнал/.test(ln) ? 'log' : null; continue; }
+    if (!introDone) {
+      if (/^#\s/.test(ln)) continue; // заголовок документа не интро
+      if (ln.trim()) {
+        introLines.push(ln.trim());
+        if (introLines.length === 2) introDone = true;
+      }
+      continue;
+    }
     if (sec === 'reg') {
       if (ln.charAt(0) !== '|') continue;
       const cells = ln.split('|');
@@ -36,15 +48,17 @@ function parsePlan(text) {
       const slot = cells[1].trim();
       const status = cells[2].trim();
       const wait = cells[3].trim() || '—';
+      const att = cells[4] ? cells[4].trim() : null; // «п.» — номер попытки; в UI в тултип слота
       if (!slot || /^-+$/.test(slot) || slot === 'слот') continue;
       if (!['выполнен', 'открыт', 'ждёт человека'].includes(status)) continue; // чужие строки таблицы — мимо
-      slots.push({ slot, status, wait });
+      slots.push({ slot, status, wait, att });
     } else if (sec === 'log') {
       const m = /^(\d{4}-\d\d-\d\d \d\d:\d\d) · (.+)$/.exec(ln);
       if (m) journal.push({ ts: m[1], text: m[2].trim() });
     }
   }
-  return { slots, journal };
+  if (introLines.length) intro = introLines.join(' ').slice(0, 200) + (introLines.join(' ').length > 200 ? '…' : '');
+  return { intro, slots, journal };
 }
 
 /** Сводка по ворктри: null | {runs, totalWaiting, hasFailure}. */
@@ -64,11 +78,12 @@ function scanShipKit(wtPath) {
     try {
       text = fs.readFileSync(path.join(root, d.name, 'plan.md'), 'utf8');
     } catch { continue; } // нет plan.md — не прогон
-    const { slots, journal } = parsePlan(text);
+    const { intro, slots, journal } = parsePlan(text);
     const waiting = slots.filter((s) => s.status === 'ждёт человека').map((s) => ({ slot: s.slot, wait: s.wait }));
     const failures = journal.filter((j) => /FAILURE/.test(j.text)).length;
     runs.push({
       key: d.name,
+      intro,
       slots,
       slotsTotal: slots.length,
       slotsDone: slots.filter((s) => s.status === 'выполнен').length,

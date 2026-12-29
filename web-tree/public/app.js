@@ -42,6 +42,7 @@
     async init() {
       global.TermUI.init();
       document.getElementById('btn-refresh').addEventListener('click', () => this.pollNow());
+      document.getElementById('btn-setup').addEventListener('click', () => this.openSetupModal());
       await this.loadState();
       await this.pollNow();
       this._timer = setInterval(() => this.pollNow(), POLL_MS);
@@ -109,7 +110,13 @@
       const root = document.getElementById('tree');
       root.textContent = '';
       if (!this.tree.length) {
-        root.appendChild(el('div', 'empty', 'проектов нет — создайте project-tree.json рядом с server.js и перезапустите'));
+        const empty = el('div', 'empty', 'проектов нет — настрой конфиг project-tree.json рядом с server.js');
+        const setup = el('button', 'btn sm', '⚙ Настроить с агентом');
+        setup.title = 'готовый промпт для любого AI-агента: задаст вопросы и запишет конфиг';
+        setup.addEventListener('click', () => this.openSetupModal());
+        empty.appendChild(document.createElement('br'));
+        empty.appendChild(setup);
+        root.appendChild(empty);
         return;
       }
       for (const p of this.tree) {
@@ -201,6 +208,18 @@
       this.selected = { project, path };
       this.renderTree();
       this.renderDetails();
+      // терминальная панель следует за выбором: показывает сессию этого ворктри
+      // (если панель открыта); живые сессии других ворктри не трогаются
+      if (global.TermUI && global.TermUI.showFor) global.TermUI.showFor(path);
+    },
+
+    /** Живой ли терминал в ворктри по кэшу дерева (для пустых состояний панели). */
+    treeHasTerminalAlive(path) {
+      for (const p of this.tree) {
+        const w = (p.worktrees || []).find((x) => x.path === path);
+        if (w) return !!w.terminalAlive;
+      }
+      return false;
     },
 
     /* ── панель деталей ─────────────────────────────────────────── */
@@ -308,9 +327,14 @@
     renderShipKit(sk) {
       const box = el('div', 'shipkit');
       const h = el('h3', null, '🚢 ship-kit');
+      h.title = 'ship-kit — конвейер «тикет → прод»: агент ведёт прогон по плану, слоты закрываются по очереди';
       if (sk.hasFailure) h.appendChild(el('span', 'b red', 'FAILURE'));
       if (sk.gatesInFlight) h.appendChild(el('span', 'b blue', `гейты в полёте: ${sk.gatesInFlight}`));
       box.appendChild(h);
+      // легенда: блок должен читаться без знания внутренностей ship-kit
+      const legend = el('div', 'shipkit-legend');
+      legend.textContent = 'слот = задача прогона (шаг конвейера). Статусы: ✓ выполнен · открыт — не начата или в работе · ⏳ ждёт человека — нужен твой ответ';
+      box.appendChild(legend);
 
       for (const run of sk.runs) {
         const rc = el('div', 'shipkit-run');
@@ -322,16 +346,20 @@
         if (run.failures) head.appendChild(el('span', 'b red', `FAILURE × ${run.failures}`));
         if (run.lastTs) head.appendChild(el('span', 'muted small mono', run.lastTs));
         rc.appendChild(head);
+        if (run.intro) rc.appendChild(el('div', 'shipkit-intro', run.intro)); // что за прогон — человеческим языком
 
-        // реестр слотов
+        // реестр слотов: «T3 · апрув ревьюера» — смысл считывается без легенды реестра
         const reg = el('div', 'shipkit-slots');
         for (const s of run.slots || []) {
           const line = el('span', 'shipkit-slot');
           line.appendChild(el('span', 'mono small', s.slot));
           const cls = s.status === 'выполнен' ? 'green' : s.status === 'ждёт человека' ? 'yellow' : 'gray';
           const b = el('span', 'b ' + cls, s.status);
-          if (s.status === 'ждёт человека' && s.wait && s.wait !== '—') b.title = s.wait;
+          b.title = `слот ${s.slot}: ${s.status}` +
+            (s.att && s.att !== '—' ? ` · попытка ${s.att}` : '') +
+            (s.wait && s.wait !== '—' ? ` · чего ждёт: ${s.wait}` : '');
           line.appendChild(b);
+          if (s.wait && s.wait !== '—') line.appendChild(el('span', 'muted small', '· ' + s.wait));
           reg.appendChild(line);
         }
         if (run.slots && run.slots.length) rc.appendChild(reg);
@@ -503,6 +531,7 @@
         if (b.ok) {
           back.remove();
           this.toast('удалено: ' + b.path, 'ok');
+          if (global.TermUI && global.TermUI.dropFor) global.TermUI.dropFor(w.path); // сессия ворктри больше не нужна
           if (this.selected && this.selected.path === w.path) this.selected = null;
           await this.pollNow();
         } else {
@@ -511,6 +540,71 @@
           submit.disabled = false;
         }
       });
+    },
+
+    /* ── настройка с агентом ───────────────────────────────────── */
+
+    /** Кнопка «Настроить с агентом»: готовый промпт — отдай любому AI-агенту,
+     *  он задаст вопросы и запишет project-tree.json (файл отдаёт сервер). */
+    async openSetupModal() {
+      const content = el('div', 'modal-body');
+      const steps = el('div', 'setup-steps');
+      const items = [
+        '1. Скопируй промпт ниже.',
+        '2. Отдай его любому AI-агенту (Qwen Code, Cursor, ChatGPT…).',
+        '3. Ответь на его вопросы — он сам проверит факты и запишет project-tree.json рядом с server.js.',
+        '4. Перезапусти сервер (Ctrl-C → node server.js) — дерево соберётся.',
+      ];
+      for (const t of items) steps.appendChild(el('div', 'setup-step', t));
+      content.appendChild(steps);
+
+      const pre = el('pre', 'setup-prompt mono');
+      pre.textContent = 'загружаю промпт…';
+      content.appendChild(pre);
+
+      const errBox = el('div', 'form-error');
+      errBox.hidden = true;
+      content.appendChild(errBox);
+
+      const row = el('div', 'row');
+      const copyBtn = el('button', 'btn primary', 'Скопировать промпт');
+      copyBtn.addEventListener('click', async () => {
+        const text = pre.textContent;
+        try {
+          await navigator.clipboard.writeText(text);
+          copyBtn.textContent = 'скопировано ✓';
+          setTimeout(() => { copyBtn.textContent = 'Скопировать промпт'; }, 2000);
+        } catch (e) {
+          // Safari может отказать в clipboard: выделяем текст — остальное ⌘C
+          const range = document.createRange();
+          range.selectNodeContents(pre);
+          const sel = global.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+          this.toast('clipboard недоступен — текст выделен, нажми ⌘C', 'ok');
+        }
+      });
+      const download = el('a', 'btn', 'Скачать .md');
+      download.href = '/agent-setup-prompt';
+      download.setAttribute('download', 'agent-setup-prompt.md');
+      row.appendChild(copyBtn);
+      row.appendChild(download);
+      const close = el('button', 'btn', 'закрыть');
+      close.addEventListener('click', () => back.remove());
+      row.appendChild(close);
+      content.appendChild(row);
+
+      this._modal('Настроить с агентом', content);
+      try {
+        const res = await fetch('/agent-setup-prompt');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        pre.textContent = await res.text();
+      } catch (e) {
+        errBox.textContent = 'не удалось загрузить промпт с сервера: ' + e.message;
+        errBox.hidden = false;
+        pre.textContent = '';
+        copyBtn.disabled = true;
+      }
     },
 
     /* ── тосты ──────────────────────────────────────────────────── */

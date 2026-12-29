@@ -400,6 +400,12 @@ class TermSession {
         const o = JSON.parse(str);
         if (o && typeof o === 'object' && typeof o.op === 'string' && Object.keys(o).length <= 4) {
           if (o.op === 'restart') { this.restart().catch(() => {}); return; }
+          if (o.op === 'start') {
+            // гарантировать живую сессию типа kind: та же — оживить/оставить, другая — рестарт
+            const k = o.kind === 'qwen' ? 'qwen' : 'shell';
+            if (k !== this.kind || !this.alive) this.restart(k).catch(() => {});
+            return;
+          }
           if (o.op === 'resize') {
             const c = Array.isArray(o.size) ? o.size : [o.cols, o.rows];
             this.resize(c[0], c[1]).catch(() => {});
@@ -503,20 +509,57 @@ class TerminalManager {
     return !!findInPath(this.qwenArgv[0]);
   }
 
-  /** Подключение WS-клиента к сессии ворктри (создаёт при необходимости). */
-  async attach(ws, cwd, size, kind = 'shell') {
+  /** Подключение WS-клиента к сессии ворктри.
+   *  Пассивное подключение (без switch) никогда не создаёт и не перезапускает
+   *  сессию: живая — attach как есть (hello несёт фактический kind), нет —
+   *  «пустое состояние» (sessionless) и ожидание op start от клиента.
+   *  Осознанный запуск (кнопка) — switch=true: создать или рестарт при смене типа. */
+  async attach(ws, cwd, size, kind = 'shell', { switch: switchReq = false } = {}) {
     let s = this.sessions.get(cwd);
-    if (!s || !s.alive) {
-      // новая сессия (мёртвая — тоже новая: для tmux _startTmux переиспользует живую)
+    if (s && this.mode === 'tmux' && !s.alive && !s._tailTimer) {
+      // tmux-сессия пережила рестарт сервера — продолжаем хвост при любом подключении
+      await s._startTmux().catch(() => { /* нет сессии — обычные ветки ниже */ });
+    }
+    if (s && s.alive) {
+      if (switchReq && s.kind !== kind) await s.restart(kind); // только осознанное переключение кнопкой
+      s.attach(ws); // kind может отличаться от запрошенного — hello несёт фактический
+      return s;
+    }
+    if (!switchReq) {
+      // живой сессии нет: селект по дереву не должен спавнить процессы —
+      // отдаём «пустое состояние», запуск только через op start (кнопка)
+      const onText = (str) => {
+        if (str.charCodeAt(0) !== 0x7b) return;
+        let o;
+        try { o = JSON.parse(str); } catch { return; }
+        if (!o || typeof o !== 'object' || o.op !== 'start') return;
+        ws.removeListener('text', onText); // после старта ввод ведёт сессия
+        const k = o.kind === 'qwen' ? 'qwen' : 'shell';
+        this.startFor(ws, cwd, size, k).catch((e) => {
+          try { ws.sendOp({ op: 'error', message: 'не удалось запустить сессию: ' + e.message }); } catch { /* ignore */ }
+        });
+      };
+      ws.on('text', onText);
+      ws.sendOp({ op: 'hello', mode: this.mode, kind, cwd, cols: size.cols, rows: size.rows, alive: false, sessionless: true });
+      ws.sendOp({ op: 'status', alive: false, reason: 'сессии нет — запусти терминал или Qwen-сессию', sessionless: true });
+      return null;
+    }
+    const ns = new TermSession(this, cwd, size, kind);
+    this.sessions.set(cwd, ns);
+    await ns.start();
+    ns.attach(ws);
+    return ns;
+  }
+
+  /** Гарантировать живую сессию типа kind и подключить ws (op start / кнопка запуска). */
+  async startFor(ws, cwd, size, kind = 'shell') {
+    let s = this.sessions.get(cwd);
+    if (s && s.alive) {
+      if (s.kind !== kind) await s.restart(kind);
+    } else {
       s = new TermSession(this, cwd, size, kind);
       this.sessions.set(cwd, s);
       await s.start();
-    } else if (s.kind !== kind) {
-      // одна живая сессия на ворктри: смена типа («терминал» ⇄ «Qwen») = рестарт
-      await s.restart(kind);
-    } else if (s.mode === 'tmux' && !s._tailTimer) {
-      // сервер нашёл живую tmux-сессию после рестарта — продолжаем хвост
-      await s._startTmux();
     }
     s.attach(ws);
     return s;

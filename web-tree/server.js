@@ -225,6 +225,16 @@ function serveStatic(res, rel) {
   });
 }
 
+/** Промпт «Настроить с агентом»: только фиксированный путь — никакого чтения по параметрам. */
+const AGENT_SETUP_PROMPT_PATH = path.join(__dirname, 'agent-setup-prompt.md');
+function serveAgentSetupPrompt(res) {
+  fs.readFile(AGENT_SETUP_PROMPT_PATH, (err, data) => {
+    if (err) return text(res, 404, 'файл agent-setup-prompt.md не найден рядом с server.js');
+    res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end(data);
+  });
+}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let acc = '';
@@ -293,6 +303,7 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const p = url.pathname;
   if (p === '/api/healthz') return text(res, 200, 'ok');
+  if (p === '/agent-setup-prompt') return serveAgentSetupPrompt(res);
   if (p.startsWith('/api/')) return handleApi(req, res, url);
   if (req.method !== 'GET' && req.method !== 'HEAD') return text(res, 405, 'только GET');
   return serveStatic(res, p === '/' ? 'index.html' : p.replace(/^\/+/, ''));
@@ -316,7 +327,9 @@ server.on('upgrade', (req, socket) => {
   const cols = clampInt(url.searchParams.get('cols'), 80, 10, 500);
   const rows = clampInt(url.searchParams.get('rows'), 24, 4, 300);
   const kind = url.searchParams.get('kind') === 'qwen' ? 'qwen' : 'shell';
-  TERM.attach(ws, realPath(cwd), { cols, rows }, kind).catch((e) => {
+  const switchReq = url.searchParams.get('switch') === '1'; // осознанный запуск/переключение кнопкой;
+  // без switch — пассивное подключение: живую сессию не трогаем, не создаём
+  TERM.attach(ws, realPath(cwd), { cols, rows }, kind, { switch: switchReq }).catch((e) => {
     try { ws.sendOp({ op: 'error', message: 'не удалось запустить терминал: ' + e.message }); } catch { /* ignore */ }
   });
 });

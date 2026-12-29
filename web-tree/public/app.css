@@ -322,3 +322,34 @@ body {
   color: #ffb3ae;
   font-size: 13px;
 }
+.term-dead-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+
+/* ship-kit: легенда и интро — человеческое объяснение блока */
+.shipkit-legend {
+  font-size: 12px;
+  color: var(--muted, #9aa7b5);
+  margin: 4px 0 8px;
+}
+.shipkit-intro {
+  font-size: 12.5px;
+  color: var(--muted, #9aa7b5);
+  margin: 2px 0 6px;
+  white-space: pre-wrap;
+}
+
+/* настройка с агентом: модалка с промптом */
+.setup-steps { margin: 0 0 10px; display: grid; gap: 4px; }
+.setup-step { font-size: 13px; }
+.setup-prompt {
+  max-height: 46vh;
+  overflow: auto;
+  background: #10151d;
+  border: 1px solid var(--line, #2a3040);
+  border-radius: 6px;
+  padding: 10px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0 0 10px;
+}
+.row .btn[download] { text-decoration: none; display: inline-flex; align-items: center; }
