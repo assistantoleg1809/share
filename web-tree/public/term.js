@@ -207,16 +207,20 @@
           conn.ws.send(JSON.stringify({ op: 'start', kind }));
           return;
         }
-        if (conn.kind === kind && conn.alive !== false) {
+        const kindChanged = conn.kind !== kind;
+        const wasDead = conn.alive === false;
+        if (!kindChanged && !wasDead) {
           this._syncToolbar(conn);
           this.view.reset(conn.model);
           if (conn.mode !== 'tmux' && conn.fixedCols) this.view.fitFixed(conn.fixedCols);
           this.body.focus();
           return;
         }
-        conn.ws.send(JSON.stringify({ op: 'start', kind })); // смена типа = рестарт на сервере
-        if (conn.kind !== kind) { conn.kind = kind; this._onKindChanged(conn); }
-        this.view.reset(conn.model);
+        // осознанный старт: смена типа (рестарт на сервере) или оживление мёртвой —
+        // локальную историю сбрасываем, как и «⟳» (симметрия, ревью цикл №1)
+        conn.ws.send(JSON.stringify({ op: 'start', kind }));
+        if (kindChanged) { conn.kind = kind; this._onKindChanged(conn); }
+        else { conn.model.reset(); this.view.reset(conn.model); }
         this.body.focus();
         return;
       }
@@ -431,6 +435,11 @@
             if (isActive) this._renderEmptyState(conn.deadReason, conn);
             break;
           }
+          // ИНВАРИАНТ: живой hello обязан сбросить sessionless/dead — иначе панель
+          // вечно показывает пустое состояние при живом подключении, _connectPassive
+          // плодит второй WebSocket, «⟳» перестаёт перезапускать (ревью цикл №1)
+          conn.sessionless = false;
+          if (conn.alive) { conn.dead = false; conn.deadReason = null; }
           // kind берём из hello: пассивное подключение могло попасть в сессию другого типа
           conn.kind = o.kind === 'qwen' ? 'qwen' : 'shell';
           if (isActive) {
@@ -452,6 +461,7 @@
           if (o.kind) conn.kind = o.kind === 'qwen' ? 'qwen' : 'shell';
           if (!o.alive) { conn.dead = true; conn.deadReason = o.reason || null; }
           if (o.sessionless) conn.sessionless = true;
+          else { conn.sessionless = false; if (conn.alive) { conn.dead = false; conn.deadReason = null; } }
           if (isActive) {
             this._syncToolbar(conn);
             this._updateAlive(conn, o.reason);

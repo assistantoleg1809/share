@@ -500,6 +500,7 @@ class TerminalManager {
       : (this.tmuxPath ? 'tmux' : this.expectPath ? 'expect' : 'pipe');
     if (this.mode === 'tmux' && !this.tmuxPath) this.mode = this.expectPath ? 'expect' : 'pipe';
     this.sessions = new Map(); // cwd → TermSession (одна живая на ворктри, любого типа)
+    this.sessionlessWss = new Set(); // пассивные WS без сессии — тоже под keepalive
     this._pingTimer = setInterval(() => this._pingAll(), PING_EVERY_MS);
     if (this._pingTimer.unref) this._pingTimer.unref();
   }
@@ -534,12 +535,16 @@ class TerminalManager {
         try { o = JSON.parse(str); } catch { return; }
         if (!o || typeof o !== 'object' || o.op !== 'start') return;
         ws.removeListener('text', onText); // после старта ввод ведёт сессия
+        this.sessionlessWss.delete(ws);
         const k = o.kind === 'qwen' ? 'qwen' : 'shell';
         this.startFor(ws, cwd, size, k).catch((e) => {
           try { ws.sendOp({ op: 'error', message: 'не удалось запустить сессию: ' + e.message }); } catch { /* ignore */ }
         });
       };
       ws.on('text', onText);
+      this.sessionlessWss.add(ws); // под keepalive: полузакрытый sessionless-сокет умирает быстро
+      ws.on('close', () => this.sessionlessWss.delete(ws));
+      ws.on('error', () => this.sessionlessWss.delete(ws));
       ws.sendOp({ op: 'hello', mode: this.mode, kind, cwd, cols: size.cols, rows: size.rows, alive: false, sessionless: true });
       ws.sendOp({ op: 'status', alive: false, reason: 'сессии нет — запусти терминал или Qwen-сессию', sessionless: true });
       return null;
@@ -626,6 +631,11 @@ class TerminalManager {
         if (now - ws.lastSeen > PING_STALE_MS) ws.close(1001, 'keepalive: нет pong');
         else ws.sendPing();
       }
+    }
+    for (const ws of this.sessionlessWss) {
+      if (!ws.open) { this.sessionlessWss.delete(ws); continue; }
+      if (now - ws.lastSeen > PING_STALE_MS) ws.close(1001, 'keepalive: нет pong');
+      else ws.sendPing();
     }
   }
 

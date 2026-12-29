@@ -303,7 +303,10 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const p = url.pathname;
   if (p === '/api/healthz') return text(res, 200, 'ok');
-  if (p === '/agent-setup-prompt') return serveAgentSetupPrompt(res);
+  if (p === '/agent-setup-prompt') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return text(res, 405, 'только GET');
+    return serveAgentSetupPrompt(res);
+  }
   if (p.startsWith('/api/')) return handleApi(req, res, url);
   if (req.method !== 'GET' && req.method !== 'HEAD') return text(res, 405, 'только GET');
   return serveStatic(res, p === '/' ? 'index.html' : p.replace(/^\/+/, ''));
