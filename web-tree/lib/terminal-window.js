@@ -19,7 +19,7 @@
 const { execFile } = require('child_process');
 const { sha1hex, isDirectory } = require('./util');
 
-const ttyBindings = new Map(); // 'kind|/abs/cwd' → '/dev/ttys00N'
+const ttyBindings = new Map(); // 'kind|/abs/cwd' → '/dev/ttys00N' — fast-path, валидируется перед фокусом
 
 function markerFor(cwd, kind = 'shell') {
   const prefix = kind === 'qwen' ? 'web-qwen::' : 'web-tree::';
@@ -91,12 +91,39 @@ function parseTabs(out) {
   return rows;
 }
 
+/** На этом tty живёт процесс нашей команды И его cwd == ворктри?
+ *  Вердикт агента #13: tty-номера переиспользуются системой — без pgrep+lsof
+ *  фокус уедет в чужое окно. pgrep -f (полная командная строка: qwen — это
+ *  node-процесс с именем 'node'), cwd — через lsof. */
+function processOnTty(tty, cmdword, dir) {
+  const shortTty = String(tty).replace(/^\/dev\//, '');
+  if (!/^ttys\d+$/.test(shortTty)) return Promise.resolve(false);
+  const pg = new Promise((resolve) => {
+    execFile('/usr/bin/pgrep', ['-t', shortTty, '-f', cmdword], { timeout: 5000 }, (err, stdout) => {
+      resolve(err ? null : String(stdout || '').trim());
+    });
+  });
+  const lo = (pid) => new Promise((resolve) => {
+    execFile('/usr/bin/lsof', ['-a', '-p', pid, '-d', 'cwd', '-Fn'], { timeout: 5000 }, (err, stdout) => {
+      if (err) return resolve(false);
+      const line = String(stdout || '').split('\n').find((l) => l.startsWith('n/'));
+      resolve(!!line && line.slice(1) === dir);
+    });
+  });
+  return pg.then((pids) => {
+    if (!pids) return false;
+    const first = pids.split('\n')[0].trim();
+    return first ? lo(first) : false;
+  });
+}
+
 /**
  * Открыть/переключить нативное окно Terminal.app для ворктри.
- * @param {{path:string, kind?:'shell'|'qwen', qwenCommand?:string, dryRun?:boolean}} opts
- *   dryRun возвращает все три скрипта без запуска osascript.
+ * @param {{path:string, kind?:'shell'|'qwen', qwenCommand?:string, cmdword?:string, dryRun?:boolean}} opts
+ *   cmdword — слово процесса для pgrep-валидации (shell: CFG.shell; qwen: первое
+ *   слово CFG.qwen). dryRun возвращает все три скрипта без запуска osascript.
  */
-async function openTerminalWindow({ path: dir, kind = 'shell', qwenCommand = 'qwen', dryRun = false } = {}) {
+async function openTerminalWindow({ path: dir, kind = 'shell', qwenCommand = 'qwen', cmdword = 'qwen', dryRun = false } = {}) {
   if (!dir || !isDirectory(dir)) {
     return { code: 400, body: { ok: false, error: 'не каталог: ' + (dir || '(пусто)') } };
   }
@@ -106,7 +133,6 @@ async function openTerminalWindow({ path: dir, kind = 'shell', qwenCommand = 'qw
   if (kind !== 'shell' && kind !== 'qwen') {
     return { code: 400, body: { ok: false, error: 'kind — shell или qwen' } };
   }
-  const marker = markerFor(dir, kind);
   const create = createScript(dir, { kind, qwenCommand });
   const list = listScript();
   const focus = focusScript('WINDOW_ID', 'TAB_INDEX'); // пример для dryRun
@@ -120,18 +146,31 @@ async function openTerminalWindow({ path: dir, kind = 'shell', qwenCommand = 'qw
   }
   const tabs = parseTabs(listed.out);
   const key = kind + '|' + dir;
+
+  // ступень 1: fast-path по tty из Map — с ОБЯЗАТЕЛЬНОЙ валидацией, что на этом
+  // tty живёт наш процесс в нашем ворктри (tty-номера переиспользуются системой,
+  // вердикт агента #13); протух — стираем и ищем честным сканом
   const boundTty = ttyBindings.get(key);
-  let target = null;
-  if (boundTty) target = tabs.find((t) => t.tty === boundTty) || null; // ступень 1: tty-биндинг
-  if (!target) target = tabs.find((t) => t.custom === marker) || null; // ступень 2: маркер
-  if (target) {
-    const focused = await runOsascript(focusScript(parseInt(target.wid, 10), parseInt(target.tidx, 10)));
-    if (!focused.ok) {
-      return { code: 503, body: { ok: false, error: 'osascript: ' + focused.error } };
+  if (boundTty) {
+    const t = tabs.find((x) => x.tty === boundTty);
+    if (t && await processOnTty(boundTty, cmdword, dir)) {
+      const focused = await runOsascript(focusScript(parseInt(t.wid, 10), parseInt(t.tidx, 10)));
+      if (!focused.ok) return { code: 503, body: { ok: false, error: 'osascript: ' + focused.error } };
+      return { code: 200, body: { ok: true, action: 'switched' } };
     }
-    return { code: 200, body: { ok: true, action: 'switched' } };
+    ttyBindings.delete(key);
   }
-  // ступень 3: нового окна нет — создаём и запоминаем его tty
+  // ступень 2: stateless-скан — живой процесс нашей команды в нашем cwd среди
+  // всех табов (переживает рестарт сервера: не зависит ни от Map, ни от титулов)
+  for (const t of tabs) {
+    if (await processOnTty(t.tty, cmdword, dir)) {
+      const focused = await runOsascript(focusScript(parseInt(t.wid, 10), parseInt(t.tidx, 10)));
+      if (!focused.ok) return { code: 503, body: { ok: false, error: 'osascript: ' + focused.error } };
+      ttyBindings.set(key, t.tty);
+      return { code: 200, body: { ok: true, action: 'switched' } };
+    }
+  }
+  // ступень 3: живого экземпляра нет — создаём и запоминаем его tty
   const created = await runOsascript(create);
   if (!created.ok) {
     return { code: 503, body: { ok: false, error: 'osascript: ' + created.error + ' — при первом запросе разрешите управление Terminal.app' } };

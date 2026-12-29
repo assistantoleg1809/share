@@ -284,13 +284,15 @@ async function handleApi(req, res, url) {
       try { body = await readBody(req); } catch (e) { return json(res, 400, { ok: false, error: e.message }); }
       if (p === '/api/worktree/create') { const r = await handleCreate(body); return json(res, r.code, r.body); }
       if (p === '/api/open/terminal') {
-        // нативное окно Terminal.app для ворктри: shell и qwen (follow-up #11/#12);
+        // нативное окно Terminal.app для ворктри: shell и qwen (follow-up #11/#12/#13);
         // выключается ключом terminalWindow:false — кнопки работают через панель
         if (!CFG.terminalWindow) return json(res, 503, { ok: false, error: 'выключено: terminalWindow:false в конфиге' });
         const kind = body.kind == null ? 'shell' : body.kind;
         if (kind !== 'shell' && kind !== 'qwen') return json(res, 400, { ok: false, error: 'kind — shell или qwen' });
         const target = realPath(expandHome(typeof body.path === 'string' ? body.path : ''));
-        const r = await openTerminalWindow({ path: target, kind, qwenCommand: CFG.qwen, dryRun: body.dryRun === true });
+        // cmdword — слово процесса для pgrep-валидации tty (shell: оболочка; qwen: его cli)
+        const cmdword = kind === 'qwen' ? String(CFG.qwen || 'qwen').split(/\s+/)[0] : String(CFG.shell || 'bash');
+        const r = await openTerminalWindow({ path: target, kind, qwenCommand: CFG.qwen, cmdword, dryRun: body.dryRun === true });
         return json(res, r.code, r.body);
       }
       const r = await openIde({ ...body, editors: CFG.editors, defaultEditor: CFG.defaultEditor });
