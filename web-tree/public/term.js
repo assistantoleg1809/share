@@ -327,6 +327,8 @@
         dead: false,
         deadReason: null,
         lastError: null,
+        historyLoading: false, // догрузка истории в полёте (tmux)
+        historyDone: false,    // режим без истории — больше не спрашиваем
         counters: { sent: 0, rx: 0, frames: 0, dropped: 0 },
       };
       this.conns.set(cwd, conn);
@@ -501,7 +503,9 @@
           }
           break;
         case 'history':
-          // догрузка истории (tmux capture): заменяем модель полным экраном+буфером
+          // догрузка истории (tmux capture): заменяем модель полным экраном+буфером.
+          // Повторная догрузка у верха — осознанное «обновить историю»: historyDone
+          // ставится только для режимов без истории (expect), чтобы не спрашивать зря
           conn.historyLoading = false;
           if (o.unsupported) { conn.historyDone = true; break; } // режим без истории — не спрашиваем
           if (o.text) {

@@ -92,7 +92,8 @@ class TermSession {
     this.kind = kind === 'qwen' ? 'qwen' : 'shell';
     this.mode = mgr.mode;
     this.cols = clampInt(size.cols, 80, 10, 500);
-    this.rows = clampInt(size.rows, 24, 4, 300);
+    this.visualRows = clampInt(size.rows, 24, 4, 300); // видимые строки панели
+    this.rows = this.visualRows;
     // qwen-сессии: PTY выше панели (qwenRowsMultiplier) — чат-ТUI рисует больше
     // строк переписки; инпут остаётся внизу кадра, хвост уходит в скроллбэк панели
     if (this.kind === 'qwen' && this.mgr.qwenRowsMultiplier > 1) {
@@ -393,7 +394,12 @@ class TermSession {
 
   async resize(cols, rows) {
     this.cols = clampInt(cols, this.cols, 10, 500);
-    this.rows = clampInt(rows, this.rows, 4, 300);
+    this.visualRows = clampInt(rows, 24, 4, 300); // визуальные строки панели
+    // PTY-строки: для qwen держим множитель — иначе первый же ресайз панели
+    // сжимает qwen-PTY до высоты панели и qwenRowsMultiplier молча выключается
+    this.rows = this.kind === 'qwen' && this.mgr.qwenRowsMultiplier > 1
+      ? clampInt(this.visualRows * this.mgr.qwenRowsMultiplier, 24, 4, 300)
+      : this.visualRows;
     if (this.mode !== 'tmux' || !this.alive) return;
     await this.mgr.tmux(['resize-pane', '-t', this.tmuxName, '-x', String(this.cols), '-y', String(this.rows)]);
   }

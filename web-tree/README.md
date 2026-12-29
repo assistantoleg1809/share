@@ -4,7 +4,7 @@
 клик по ворктри → панель деталей с кнопками (IDE, терминал, создать ворктри, удалить) →
 при необходимости создал новый ворктри под задачу. Ноль ручных команд в терминале.
 
-- **Сервер: Node stdlib, ноль npm-зависимостей** (`http`, `crypto`, `fs`, `path`, `child_process`, `StringDecoder`). Нужен только установленный `node` и `git`.
+- **Сервер: Node stdlib, ноль npm-зависимостей** (`http`, `crypto`, `fs`, `path`, `child_process`, `StringDecoder`). Нужен только установленный `node` и `git`. Каталог `ui/` — дев-пробы в браузерном движке (там `npm i -D playwright-core` разово; серверу npm не нужен).
 - **Клиент: ванильные JS/CSS без сборки** — свой лёгкий ANSI-рендерер терминала (никаких внешних библиотек, xterm.js не нужен).
 - macOS + Safari — основная цель; на Linux тоже работает (кроме `open -a`, это macOS-фолбэк).
 
@@ -251,7 +251,8 @@ web-tree/
 ├── project-tree.json.example пример конфига
 ├── agent-setup-prompt.md    промпт «Настроить с агентом» (GET /agent-setup-prompt)
 ├── README.md
-├── package.json              только имя/версия (закрепляет CJS; не для npm)
+├── package.json              имя/версия + дев-зависимость playwright-core (не для рантайма)
+├── ui/                       дев-пробы в браузерном движке (playwright-webkit headless)
 ├── lib/
 │   ├── config.js             конфиг: поиск, дефолты, слияние редакторов, предупреждения
 │   ├── git.js                execFile-обёртки git (worktree list/status v2/add/remove/ветки)
