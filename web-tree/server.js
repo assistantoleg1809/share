@@ -223,9 +223,12 @@ function serveStatic(req, res, rel) {
       res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache' });
       return res.end();
     }
+    // index.html не хранить вовсе (no-store): страница всегда с сети — иначе
+    // Chrome/Safari могут показать старую разметку вместе с новым app.js
+    const noStore = rel === 'index.html';
     res.writeHead(200, {
       'Content-Type': MIME[path.extname(resolved)] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': noStore ? 'no-store' : 'no-cache',
       'ETag': etag,
       'X-Content-Type-Options': 'nosniff',
     });
