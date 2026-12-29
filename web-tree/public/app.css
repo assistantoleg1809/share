@@ -287,8 +287,10 @@ body {
 
 .term-body {
   flex: 1;
+  min-height: 0; /* без этого flex-ребёнок растёт под контент и панель не скроллится */
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain; /* скролл панели не уводит страницу */
   outline: none;
   font-family: var(--mono);
   font-size: 14px;

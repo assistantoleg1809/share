@@ -41,6 +41,7 @@
       this._baseCharW = null;
       this.setFontSize(BASE_FONT);
       this._measure();
+      this.stick = true; // автоскролл «живого хвоста»; вверх — чтение истории
       this.body.addEventListener('scroll', () => this.render());
     }
 
@@ -112,9 +113,6 @@
       const model = global.TermUI.model;
       if (!model) return;
       const lineH = this.lineH;
-      // решение об автоскролле ДО мутаций: читает ли пользователь историю
-      const scrollH0 = this.body.scrollHeight;
-      const atBottom = scrollH0 - this.body.scrollTop - this.body.clientHeight < 3 * lineH;
 
       this.sizer.style.height = (model.lines.length * lineH) + 'px';
 
@@ -151,10 +149,8 @@
         this.cursorEl.style.width = this.charW + 'px';
       }
 
-      if (atBottom) {
-        // курсорная строка дотягивается в видимую область; историю не трогаем
-        this.body.scrollTop = this.body.scrollHeight;
-      }
+      // stick=true (живой хвост) → вниз; stick=false (читаем историю) → скролл не трогаем
+      if (this.stick) this.body.scrollTop = this.body.scrollHeight;
     }
   }
 
@@ -191,6 +187,12 @@
       } else {
         global.addEventListener('resize', () => this._onPanelResize());
       }
+      // колесо/трекпад: вверх = чтение истории (автоскролл выключается, пока
+      // не вернёшься к нижнему краю); иначе спиннер ТUI возвращал бы вниз каждый кадр
+      this.body.addEventListener('wheel', (e) => {
+        if (e.deltaY < 0) this.stick = false;
+        else if (this.body.scrollTop + this.body.clientHeight >= this.body.scrollHeight - 60) this.stick = true;
+      }, { passive: true });
       this._updateCounters();
     },
 
@@ -250,7 +252,8 @@
       // активной сессии с живым соединением нет — пустое состояние
       this._setActive(cwd);
       this.view.reset(null);
-      this._syncToolbar(null);
+      this._syncToolbar(conn || null);
+      if (!conn) this._syncToolbarPathOnly(cwd); // путь ворктри в тулбаре даже без сессии
       const aliveInTree = global.App && global.App.treeHasTerminalAlive
         ? global.App.treeHasTerminalAlive(cwd)
         : false;
@@ -290,6 +293,16 @@
         this._renderEmptyState('ворктри удалён — сессия закрыта');
         this._syncToolbar(null);
       }
+    },
+
+    /** Путь ворктри в тулбаре, когда сессии нет (conn отсутствует). */
+    _syncToolbarPathOnly(cwd) {
+      const pathEl = document.getElementById('term-path');
+      const meta = global.App && global.App.treeMeta ? global.App.treeMeta(cwd) : null;
+      const parts = cwd.split('/').filter(Boolean);
+      const tail = parts.length > 2 ? '…/' + parts.slice(-2).join('/') : cwd;
+      pathEl.textContent = meta ? `${meta.project} · ${meta.branch || 'detached'} · ${tail}` : tail;
+      pathEl.title = cwd;
     },
 
     _newConn(cwd, kind) {
@@ -359,14 +372,25 @@
       this.active = cwd;
       this.panel.hidden = false;
       this.panelOpen = true;
+      if (this.view) this.view.stick = true; // новая выбранная сессия — начинаем с живого хвоста
     },
 
     _syncToolbar(conn) {
       const pathEl = document.getElementById('term-path');
-      pathEl.textContent = conn ? conn.cwd : '(сессия не выбрана)';
-      pathEl.title = conn ? conn.cwd : '';
       const modeEl = document.getElementById('term-mode');
-      if (!conn) { modeEl.textContent = 'режим: —'; return; }
+      if (!conn) {
+        pathEl.textContent = '(сессия не выбрана)';
+        pathEl.title = '';
+        modeEl.textContent = 'режим: —';
+        return;
+      }
+      // путь хвостом: у всех ворктри общий длинный префикс — в ellipsis уникальное
+      // имя ворктри «не меняется» с точки зрения пользователя; полный путь — в тултипе
+      const meta = global.App && global.App.treeMeta ? global.App.treeMeta(conn.cwd) : null;
+      const parts = conn.cwd.split('/').filter(Boolean);
+      const tail = parts.length > 2 ? '…/' + parts.slice(-2).join('/') : conn.cwd;
+      pathEl.textContent = meta ? `${meta.project} · ${meta.branch || 'detached'} · ${tail}` : tail;
+      pathEl.title = conn.cwd;
       modeEl.textContent = (conn.kind === 'qwen' ? 'Qwen-сессия' : 'терминал') + (conn.mode ? ' · ' + conn.mode : '');
       this.panel.dataset.mode = conn.mode || '';
     },

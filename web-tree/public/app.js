@@ -222,6 +222,15 @@
       return false;
     },
 
+    /** Проект/ветка ворктри по пути из кэша дерева (для тулбара терминала). */
+    treeMeta(path) {
+      for (const p of this.tree) {
+        const w = (p.worktrees || []).find((x) => x.path === path);
+        if (w) return { project: p.name, branch: w.branch || (w.detached ? 'detached' : null), isMain: w.isMain };
+      }
+      return null;
+    },
+
     /* ── панель деталей ─────────────────────────────────────────── */
 
     renderDetails() {
