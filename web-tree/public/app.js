@@ -8,6 +8,7 @@
 
   const POLL_MS = 4000;
   const BASE_FONT = 14;
+  const CLIENT_VERSION = '1.2.0'; // синхронно с package.json; selfcheck сверяет с сервером
 
   async function api(path, opts) {
     const res = await fetch(path, opts);
@@ -69,6 +70,9 @@
       const wa = document.getElementById('workarea');
       const tree = document.getElementById('tree');
       const panel = document.getElementById('term-panel');
+      // старый index.html из кэша + новый app.js: #workarea отсутствует — не ронять
+      // весь init (баннер «страница устарела» из loadState подскажет Cmd+Shift+R)
+      if (!wa || !panel) return;
       wa.classList.toggle('side', !!this.state.side);
       if (this.state.treeW) tree.style.width = this.state.treeW + 'px';
       if (this.state.side) {
@@ -137,6 +141,10 @@
       if (!body) {
         this.globalError('не удалось получить /api/state — сервер жив?');
         return;
+      }
+      // рассинхрон «страница из кэша Safari / сервер после апдейта» — виден сразу
+      if (body.version !== CLIENT_VERSION) {
+        this.globalError('страница устарела (клиент ' + CLIENT_VERSION + ', сервер ' + body.version + ') — жёстко обнови: Cmd+Shift+R');
       }
       const cfg = body.config || {};
       const parts = [`v${body.version}`, `конфиг: ${cfg.path || 'нет'} (${cfg.source || '—'})`];

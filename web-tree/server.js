@@ -209,16 +209,24 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
 };
 
-function serveStatic(res, rel) {
+function serveStatic(req, res, rel) {
   const resolved = path.resolve(PUBLIC_DIR, rel);
   if (resolved !== PUBLIC_DIR && !resolved.startsWith(PUBLIC_DIR + path.sep)) {
     return text(res, 403, 'forbidden');
   }
   fs.readFile(resolved, (err, data) => {
     if (err) return text(res, 404, `не найдено: ${rel}`);
+    // etag по содержимому: браузер каждый раз сверяет кэш. Без валидатора Safari
+    // показывал устаревший index.html вместе с новым app.js — «мёртвая страница»
+    const etag = '"' + require('crypto').createHash('sha1').update(data).digest('hex').slice(0, 20) + '"';
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache' });
+      return res.end();
+    }
     res.writeHead(200, {
       'Content-Type': MIME[path.extname(resolved)] || 'application/octet-stream',
       'Cache-Control': 'no-cache',
+      'ETag': etag,
       'X-Content-Type-Options': 'nosniff',
     });
     res.end(data);
@@ -309,7 +317,7 @@ const server = http.createServer((req, res) => {
   }
   if (p.startsWith('/api/')) return handleApi(req, res, url);
   if (req.method !== 'GET' && req.method !== 'HEAD') return text(res, 405, 'только GET');
-  return serveStatic(res, p === '/' ? 'index.html' : p.replace(/^\/+/, ''));
+  return serveStatic(req, res, p === '/' ? 'index.html' : p.replace(/^\/+/, ''));
 });
 
 /* ── WebSocket: /term?cwd=…&cols=N&rows=M ───────────────────────── */

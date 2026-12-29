@@ -599,6 +599,19 @@ async function main() {
     check('state.qwen: rowsMultiplier из конфига', srv.state.qwen && srv.state.qwen.rowsMultiplier === 2, JSON.stringify(srv.state.qwen && srv.state.qwen.rowsMultiplier));
     check('режим терминала определён', ['tmux', 'expect', 'pipe'].includes(srv.state.terminalMode), `режим: ${srv.state.terminalMode} (tmux: ${srv.state.tmuxAvailable ? 'есть' : 'нет'}, expect: ${srv.state.expectAvailable ? 'есть' : 'нет'})`);
 
+    /* 2b. статика: etag/304 — защита от «устаревшая страница из кэша Safari» */
+    section('2b. статика: etag и 304');
+    const idxRes = await fetch(`http://127.0.0.1:${srv.port}/`);
+    const idxText = await idxRes.text();
+    const idxEtag = idxRes.headers.get('etag');
+    check('статика: etag выдаётся', !!idxEtag, idxEtag);
+    check('статика: index содержит workarea и term-body класс', /id="workarea"/.test(idxText) && /class="term-body"/.test(idxText));
+    const idx304 = await fetch(`http://127.0.0.1:${srv.port}/`, { headers: { 'If-None-Match': idxEtag } });
+    check('If-None-Match с актуальным etag → 304', idx304.status === 304);
+    const appJsSrc = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    const cv = /CLIENT_VERSION = '([^']+)'/.exec(appJsSrc);
+    check('CLIENT_VERSION синхронна с package.json', cv && cv[1] === require('./package.json').version, cv && cv[1]);
+
     /* 3. дерево */
     section('3. /api/tree на двух tmp-репо');
     const t = await srv.api('/api/tree');
