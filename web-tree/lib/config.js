@@ -10,8 +10,12 @@
 const fs = require('fs');
 const path = require('path');
 const { expandHome } = require('./util');
+const { projectFileNames } = require('./qwen-profile');
 
 const CONFIG_FILENAME = 'project-tree.json';
+
+/** Ключи секции projects[].qwen (per-project профиль запуска Qwen Code, 1.11). */
+const QWEN_PROFILE_KEYS = ['command', 'prompt', 'promptFile', 'skills', 'mcpServers', 'mcpConfigFile', 'allowedMcpServers', 'extensions'];
 
 /** Встроенные редакторы: только idea (решение Олега, follow-up #13) — остальные
  *  IDE человек добавляет сам ключом editors в project-tree.json, кнопка появится. */
@@ -27,6 +31,87 @@ function defaultShell() {
   const sh = process.env.SHELL;
   if (sh) return path.basename(sh);
   return process.platform === 'darwin' ? 'zsh' : 'bash';
+}
+
+/** Команда без кавычек/метасимволов shell — каждое слово попадает в
+ *  expect/tmux-скрипт и лаунчер (то же правило для глобального qwen и профиля). */
+function safeCommand(q) {
+  return q.length < 512 && q.split(/\s+/).every((w) => /^[A-Za-z0-9_./:=,%@+~-]+$/.test(w));
+}
+
+/** Массив строк: не-строки/пустые отфильтровываются с одним предупреждением. */
+function stringArray(v, warnPrefix, warnings) {
+  if (!Array.isArray(v)) return null;
+  const list = v.filter((x) => typeof x === 'string' && x.trim());
+  if (list.length !== v.length) warnings.push(`${warnPrefix}: не-строки отфильтрованы`);
+  return list;
+}
+
+/**
+ * Разбор секции projects[].qwen — per-project профиль запуска Qwen Code.
+ * Все проблемы — warning, секция не роняет сервер (стиль loadConfig).
+ * @returns {object|null} профиль или null (секции нет/пустая/битая)
+ */
+function parseQwenProfile(raw, warnings, label) {
+  if (raw === undefined) return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    warnings.push(`проект ${label}: qwen — не объект, секция проигнорирована`);
+    return null;
+  }
+  for (const k of Object.keys(raw)) {
+    if (!QWEN_PROFILE_KEYS.includes(k)) warnings.push(`проект ${label}: qwen.${k} — неизвестный ключ, проигнорирован`);
+  }
+  const prof = {};
+  if (raw.command !== undefined) {
+    if (typeof raw.command === 'string' && raw.command.trim() && safeCommand(raw.command.trim())) prof.command = raw.command.trim();
+    else warnings.push(`проект ${label}: qwen.command — не простая команда без кавычек/; — используется глобальная qwen`);
+  }
+  if (raw.prompt !== undefined) {
+    if (typeof raw.prompt === 'string' && raw.prompt.trim()) prof.prompt = raw.prompt;
+    else warnings.push(`проект ${label}: qwen.prompt — не непустая строка, проигнорирован`);
+  }
+  if (raw.promptFile !== undefined) {
+    if (typeof raw.promptFile === 'string' && raw.promptFile.trim()) {
+      if (prof.prompt) warnings.push(`проект ${label}: заданы qwen.prompt и qwen.promptFile — используется prompt`);
+      else prof.promptFile = raw.promptFile.trim();
+    } else warnings.push(`проект ${label}: qwen.promptFile — не непустая строка, проигнорирован`);
+  }
+  if (raw.skills !== undefined) {
+    if (raw.skills && typeof raw.skills === 'object' && !Array.isArray(raw.skills)) {
+      const skills = {};
+      for (const k of Object.keys(raw.skills)) {
+        if (!['directories', 'enabled', 'disabled'].includes(k)) warnings.push(`проект ${label}: qwen.skills.${k} — неизвестный ключ, проигнорирован`);
+      }
+      const dirs = stringArray(raw.skills.directories, `проект ${label}: qwen.skills.directories`, warnings);
+      const en = stringArray(raw.skills.enabled, `проект ${label}: qwen.skills.enabled`, warnings);
+      const dis = stringArray(raw.skills.disabled, `проект ${label}: qwen.skills.disabled`, warnings);
+      if (dirs && dirs.length) skills.directories = dirs;
+      if (en && en.length) skills.enabled = en;
+      if (dis && dis.length) skills.disabled = dis;
+      if (Object.keys(skills).length) prof.skills = skills;
+    } else warnings.push(`проект ${label}: qwen.skills — не объект, проигнорирован`);
+  }
+  if (raw.mcpServers !== undefined) {
+    if (raw.mcpServers && typeof raw.mcpServers === 'object' && !Array.isArray(raw.mcpServers)) {
+      const servers = {};
+      for (const [n, v] of Object.entries(raw.mcpServers)) {
+        if (v && typeof v === 'object' && !Array.isArray(v)) servers[n] = v;
+        else warnings.push(`проект ${label}: qwen.mcpServers.${n} — не объект, сервер пропущен`);
+      }
+      if (Object.keys(servers).length) prof.mcpServers = servers;
+    } else warnings.push(`проект ${label}: qwen.mcpServers — не объект, проигнорирован`);
+  }
+  if (raw.mcpConfigFile !== undefined) {
+    if (typeof raw.mcpConfigFile === 'string' && raw.mcpConfigFile.trim()) {
+      if (prof.mcpServers) warnings.push(`проект ${label}: заданы qwen.mcpServers и qwen.mcpConfigFile — используется mcpServers`);
+      else prof.mcpConfigFile = raw.mcpConfigFile.trim();
+    } else warnings.push(`проект ${label}: qwen.mcpConfigFile — не непустая строка, проигнорирован`);
+  }
+  const allowed = stringArray(raw.allowedMcpServers, `проект ${label}: qwen.allowedMcpServers`, warnings);
+  if (allowed && allowed.length) prof.allowedMcpServers = allowed;
+  const exts = stringArray(raw.extensions, `проект ${label}: qwen.extensions`, warnings);
+  if (exts && exts.length) prof.extensions = exts;
+  return Object.keys(prof).length ? prof : null;
 }
 
 /**
@@ -93,6 +178,10 @@ function loadConfig(opts = {}) {
     cfg.shell = defaultShell();
   }
 
+  // имена файлов-артефактов профилей (лаунчер/спутники); только у проектов с профилем
+  const fileNames = projectFileNames(cfg.projects.filter((p) => p.qwen));
+  for (const p of cfg.projects) if (p.qwen) p.qwenFile = fileNames.get(p.name);
+
   return {
     host: cfg.host,
     port: cfg.port,
@@ -125,7 +214,8 @@ function applyParsed(cfg, parsed, warnings) {
       if (!name || !p) { warnings.push(`проект ${JSON.stringify(e.name || '')}: нужны непустые name и path — пропущен`); continue; }
       if (seen.has(name)) { warnings.push(`проект «${name}»: дублирующееся имя — пропущен второй`); continue; }
       seen.add(name);
-      cfg.projects.push({ name, path: path.resolve(expandHome(p)) });
+      const qwenProfile = parseQwenProfile(e.qwen, warnings, `«${name}»`);
+      cfg.projects.push({ name, path: path.resolve(expandHome(p)), qwen: qwenProfile });
     }
   } else if (parsed.projects !== undefined) {
     warnings.push('projects — не массив, проигнорирован');
@@ -149,7 +239,7 @@ function applyParsed(cfg, parsed, warnings) {
     if (typeof parsed.qwen === 'string' && parsed.qwen.trim()) {
       // команда без кавычек/метасимволов shell — каждое слово попадает в expect/tmux-скрипт
       const q = parsed.qwen.trim();
-      if (q.length < 512 && q.split(/\s+/).every((w) => /^[A-Za-z0-9_./:=,%@+~-]+$/.test(w))) cfg.qwen = q;
+      if (safeCommand(q)) cfg.qwen = q;
       else warnings.push(`qwen «${q.slice(0, 60)}» содержит недопустимые символы (нужно: простая команда с аргументами без кавычек/;) — используется «qwen»`);
     } else if (parsed.qwen != null) {
       warnings.push(`qwen ${JSON.stringify(parsed.qwen).slice(0, 40)} — не строка, используется «qwen»`);
@@ -183,4 +273,4 @@ function resolveEditors(raw, warnings) {
   return editors;
 }
 
-module.exports = { loadConfig, ConfigError, BUILTIN_EDITORS, CONFIG_FILENAME, defaultShell };
+module.exports = { loadConfig, ConfigError, BUILTIN_EDITORS, CONFIG_FILENAME, defaultShell, parseQwenProfile, safeCommand };

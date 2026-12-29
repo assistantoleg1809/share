@@ -27,8 +27,9 @@ const { openIde } = require('./lib/ide');
 const { openTerminalWindow } = require('./lib/terminal-window');
 const { TerminalManager } = require('./lib/terminal');
 const { scanShipKit } = require('./lib/shipkit');
+const { resolveProject, ensureLauncher, genDir } = require('./lib/qwen-profile');
 const wsLib = require('./lib/ws');
-const { clampInt, isDirectory, pathExists, expandHome } = require('./lib/util');
+const { clampInt, isDirectory, pathExists, expandHome, findInPath } = require('./lib/util');
 
 const VERSION = require('./package.json').version;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -62,7 +63,62 @@ try {
 if (ARG.port) CFG.port = clampInt(ARG.port, CFG.port, 0, 65535);
 if (ARG.host && typeof ARG.host === 'string') CFG.host = ARG.host;
 
-const TERM = new TerminalManager({ shell: CFG.shell, qwen: CFG.qwen, qwenRowsMultiplier: CFG.qwenRowsMultiplier });
+/* ── qwen-профили проектов (1.11) ────────────────────────────────── */
+
+// ворктри → имя проекта (заполняется в buildTree из git worktree list);
+// до первого построения дерева работает prefix-fallback в resolveProject
+const WT_OWNER = new Map();
+// предупреждения генерации лаунчеров — видны в /api/state (qwen.profileWarnings)
+const QWEN_PROFILE_WARNINGS = [];
+// лаунчер исполняется фиксированным bash: файл генерируем сами, zsh-нюансов нет
+const LAUNCHER_SHELL = 'bash';
+
+/** Ворктри → запуск профиля: {argv:[bash, <лаунчер>], cmdword} или null.
+ *  Лаунчер перегенерируется при каждом вызове (идемпотентно, контент из CFG —
+ *  рассинхрона нет); dryRun — вычислить без записи на диск (контракт dryRun:
+ *  без побочных эффектов, ревью 2026-12-30, М2). Ошибка генерации → null
+ *  (запуск без профиля) + warning. */
+function qwenProfileLaunch(cwd, { write = true } = {}) {
+  const proj = resolveProject(cwd, CFG.projects, WT_OWNER);
+  const profile = proj && proj.qwen;
+  if (!profile) return null;
+  const baseWords = String(profile.command || CFG.qwen || 'qwen').trim().split(/\s+/).filter(Boolean);
+  const r = ensureLauncher({ project: proj, profile, genDir: genDir(), baseWords, write });
+  for (const w of r.warnings) {
+    if (!QWEN_PROFILE_WARNINGS.includes(w)) QWEN_PROFILE_WARNINGS.push(w);
+    log('qwen-профиль:', w);
+  }
+  if (r.error) {
+    if (!QWEN_PROFILE_WARNINGS.includes(r.error)) QWEN_PROFILE_WARNINGS.push(r.error);
+    log('qwen-профиль:', r.error);
+    return null;
+  }
+  return {
+    argv: [LAUNCHER_SHELL, r.launcherPath],
+    // слово процесса для pgrep-валидации tty: после exec лаунчера процесс — базовая команда
+    cmdword: baseWords[0],
+  };
+}
+
+/** Сводка профиля для /api/state (только счётчики/булевы, не тексты). */
+function qwenSummary(q) {
+  if (!q) return null;
+  return {
+    hasProfile: true,
+    prompt: !!q.prompt,
+    promptFile: !!q.promptFile,
+    skillsDirectories: q.skills && q.skills.directories ? q.skills.directories.length : 0,
+    skillsEnabled: q.skills && q.skills.enabled ? q.skills.enabled.length : 0,
+    skillsDisabled: q.skills && q.skills.disabled ? q.skills.disabled.length : 0,
+    mcpServers: q.mcpServers ? Object.keys(q.mcpServers).length : 0,
+    mcpConfigFile: !!q.mcpConfigFile,
+    allowedMcpServers: (q.allowedMcpServers || []).length,
+    extensions: (q.extensions || []).length,
+    command: q.command || null,
+  };
+}
+
+const TERM = new TerminalManager({ shell: CFG.shell, qwen: CFG.qwen, qwenRowsMultiplier: CFG.qwenRowsMultiplier, qwenResolver: (cwd) => qwenProfileLaunch(cwd) });
 
 /* ── дерево ──────────────────────────────────────────────────────── */
 
@@ -74,6 +130,7 @@ function getTree() {
 }
 
 async function buildTree() {
+  WT_OWNER.clear(); // карта пересобирается целиком: удалённые ворктри не копятся (ревью М3)
   return Promise.all(CFG.projects.map(async (proj) => {
     const entry = {
       name: proj.name,
@@ -123,6 +180,7 @@ async function buildTree() {
       } else {
         item.error = st.error;
       }
+      WT_OWNER.set(realPath(w.path), proj.name); // карта владельцев для qwen-профилей
       item.terminalAlive = await TERM.isAlive(w.path);
       // ship-kit: нет каталога → null (в UI тихо)
       item.shipkit = scanShipKit(w.path);
@@ -255,11 +313,11 @@ async function handleApi(req, res, url) {
         host: CFG.host,
         port: CFG.port,
         url: `http://${CFG.host}:${CFG.port}/`,
-        projects: CFG.projects.map((x) => ({ name: x.name, path: x.path })),
+        projects: CFG.projects.map((x) => ({ name: x.name, path: x.path, qwen: qwenSummary(x.qwen) })),
         editors: CFG.editors,
         defaultEditor: CFG.defaultEditor,
         shell: CFG.shell,
-        qwen: { command: TERM.qwenCommand, available: TERM.isQwenAvailable(), rowsMultiplier: TERM.qwenRowsMultiplier },
+        qwen: { command: TERM.qwenCommand, available: TERM.isQwenAvailable(), rowsMultiplier: TERM.qwenRowsMultiplier, profileWarnings: QWEN_PROFILE_WARNINGS },
         terminalWindow: CFG.terminalWindow,
         terminalMode: TERM.mode,
         tmuxAvailable: !!TERM.tmuxPath,
@@ -290,9 +348,15 @@ async function handleApi(req, res, url) {
         const kind = body.kind == null ? 'shell' : body.kind;
         if (kind !== 'shell' && kind !== 'qwen') return json(res, 400, { ok: false, error: 'kind — shell или qwen' });
         const target = realPath(expandHome(typeof body.path === 'string' ? body.path : ''));
-        // cmdword — слово процесса для pgrep-валидации tty (shell: оболочка; qwen: его cli)
-        const cmdword = kind === 'qwen' ? String(CFG.qwen || 'qwen').split(/\s+/)[0] : String(CFG.shell || 'bash');
-        const r = await openTerminalWindow({ path: target, kind, qwenCommand: CFG.qwen, shellCommand: CFG.shell, cmdword, dryRun: body.dryRun === true });
+        // cmdword — слово процесса для pgrep-валидации tty (shell: оболочка; qwen: его cli);
+        // у проекта с профилем запускается лаунчер, процесс после exec — базовая команда профиля;
+        // dryRun — профиль вычисляется без записи артефактов
+        const prof = kind === 'qwen' ? qwenProfileLaunch(target, { write: body.dryRun !== true }) : null;
+        const qwenCommand = prof ? `${LAUNCHER_SHELL} ${prof.argv[1]}` : CFG.qwen;
+        const cmdword = kind === 'qwen'
+          ? ((prof && prof.cmdword) || String(CFG.qwen || 'qwen').split(/\s+/)[0])
+          : String(CFG.shell || 'bash');
+        const r = await openTerminalWindow({ path: target, kind, qwenCommand, shellCommand: CFG.shell, cmdword, dryRun: body.dryRun === true });
         return json(res, r.code, r.body);
       }
       const r = await openIde({ ...body, editors: CFG.editors, defaultEditor: CFG.defaultEditor });
@@ -360,6 +424,18 @@ server.listen(CFG.port, CFG.host, () => {
   for (const w of CFG.warnings) log('предупреждение:', w);
   log(`терминал: режим «${TERM.mode}» (tmux: ${TERM.tmuxPath ? 'есть' : 'нет'}, expect: ${TERM.expectPath ? 'есть' : 'нет'}, shell: ${CFG.shell})`);
   log(`qwen-сессии: «${TERM.qwenCommand}» ${TERM.isQwenAvailable() ? '— cli найден' : '— cli НЕ найден в PATH (кнопка даст подсказку)'}`);
+  const profProjects = CFG.projects.filter((p) => p.qwen);
+  if (profProjects.length) {
+    log('qwen-профили: ' + profProjects.map((p) => {
+      const q = p.qwen;
+      const parts = [];
+      if (q.prompt || q.promptFile) parts.push('промпт');
+      if (q.skills) parts.push('скиллы');
+      if (q.mcpServers || q.mcpConfigFile) parts.push('MCP');
+      if ((q.extensions || []).length) parts.push(`расширений: ${q.extensions.length}`);
+      return `«${p.name}» (${parts.join('+') || 'пусто'})`;
+    }).join(', ') + ` · генерация: ${genDir()}`);
+  }
   log(`редакторы: ${Object.keys(CFG.editors).join(', ') || '(нет)'}${CFG.defaultEditor ? ` · по умолчанию: ${CFG.defaultEditor}` : ''}`);
   log(`проектов: ${CFG.projects.length}`);
 });

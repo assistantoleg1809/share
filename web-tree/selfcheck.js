@@ -492,6 +492,98 @@ function unitConfig(tmp) {
 
   const cfg3 = loadConfig({ serverDir: path.join(tmp, 'autodir-empty') });
   check('нет конфига — предупреждение', cfg3.warnings.some((w) => /не найден/.test(w)));
+
+  /* 1b. разбор qwen-профилей проектов (1.11) */
+  const profCfg = path.join(tmp, 'profiles.json');
+  fs.writeFileSync(profCfg, JSON.stringify({
+    projects: [
+      {
+        name: 'full', path: '/tmp/x', qwen: {
+          command: 'qwen --yolo',
+          prompt: 'старт',
+          skills: { directories: ['~/sk'], enabled: ['a'], disabled: ['b'] },
+          mcpServers: { demo: { command: 'echo' } },
+          allowedMcpServers: ['demo'],
+          extensions: ['e1', 'e2'],
+        },
+      },
+      { name: 'files', path: '/tmp/y', qwen: { prompt: 'главный', promptFile: '~/p.md', mcpServers: { a: { command: 'b' } }, mcpConfigFile: '~/m.json' } },
+      {
+        name: 'broken', path: '/tmp/z', qwen: {
+          unknownKey: 1,
+          command: 'qwen; rm -rf',
+          prompt: '',
+          skills: { dirs: [], enabled: [1, 'ok'] },
+          mcpServers: { bad: 'строка', good: { command: 'x' } },
+          extensions: ['ok', 5],
+        },
+      },
+      { name: 'notaobj', path: '/tmp/w', qwen: 'строка вместо объекта' },
+      { name: 'full?', path: '/tmp/v', qwen: { prompt: 'второй' } },
+    ],
+  }));
+  const cfgP = loadConfig({ explicitPath: profCfg });
+  const pFull = cfgP.projects.find((p) => p.name === 'full');
+  const pFiles = cfgP.projects.find((p) => p.name === 'files');
+  const pBroken = cfgP.projects.find((p) => p.name === 'broken');
+  const pNot = cfgP.projects.find((p) => p.name === 'notaobj');
+  check('профиль: полный разбирается целиком', pFull.qwen && pFull.qwen.command === 'qwen --yolo' && pFull.qwen.prompt === 'старт' && pFull.qwen.extensions.length === 2 && pFull.qwen.allowedMcpServers.length === 1 && pFull.qwen.skills.directories[0] === '~/sk' && pFull.qwen.mcpServers.demo.command === 'echo', JSON.stringify(pFull.qwen));
+  check('профиль: имена файлов уникальны, коллизия санитизации → хеш-суффикс обоим', /^full-[0-9a-f]{6}$/.test(pFull.qwenFile) && pFull.qwenFile !== cfgP.projects.find((p) => p.name === 'full?').qwenFile, `${pFull.qwenFile} vs ${cfgP.projects.find((p) => p.name === 'full?').qwenFile}`);
+  check('профиль: prompt+promptFile → promptFile отброшен с warning; mcpServers+mcpConfigFile → файл отброшен', pFiles.qwen.prompt === 'главный' && !pFiles.qwen.promptFile && !pFiles.qwen.mcpConfigFile && !!pFiles.qwen.mcpServers && cfgP.warnings.filter((w) => /files/.test(w)).length === 2, JSON.stringify(cfgP.warnings.filter((w) => /files/.test(w))));
+  check('профиль: битые поля → warnings, годные выжили', pBroken.qwen && pBroken.qwen.command === undefined && pBroken.qwen.prompt === undefined && pBroken.qwen.skills.enabled.join() === 'ok' && pBroken.qwen.mcpServers.good.command === 'x' && !pBroken.qwen.mcpServers.bad && pBroken.qwen.extensions.join() === 'ok', JSON.stringify(pBroken.qwen));
+  check('профиль: неизвестные ключи — предупреждения', ['unknownKey', 'qwen.skills.dirs'].every((k) => cfgP.warnings.some((w) => w.includes(k))), JSON.stringify(cfgP.warnings.filter((w) => /broken/.test(w))));
+  check('профиль: qwen не объект → секция null + warning', pNot.qwen === null && cfgP.warnings.some((w) => /notaobj/.test(w) && /не объект/.test(w)));
+}
+
+/* юнит qwen-профилей (1.11): shQuote, лаунчер, резолвер, ensureLauncher */
+function unitQwenProfile(tmp) {
+  section('1c. юнит qwen-профиля (shQuote, buildLauncherScript, resolveProject, ensureLauncher)');
+  const qp = require('./lib/qwen-profile');
+  check('shQuote: апостроф экранируется \'\\\'\'-формой', qp.shQuote("it's") === "'it'\\''s'", qp.shQuote("it's"));
+  const script = qp.buildLauncherScript({
+    name: 'demo',
+    baseWords: ['qwen', '--yolo'],
+    prompt: "строка 1\nit's конец",
+    mcpFile: '/gen/demo.mcp.json',
+    allowedMcpServers: ['gitea'],
+    extensions: ['ship', 'tools'],
+    settingsFile: '/gen/demo.settings.json',
+  });
+  check('лаунчер: shebang + exec последний оператор (хвост файла — последний аргумент, многострочный промпт внутри кавычек)', script.startsWith('#!/bin/bash') && /^exec 'qwen' '--yolo' /m.test(script) && script.trimEnd().endsWith("-e 'tools'"));
+  check('лаунчер: export QWEN_CODE_SYSTEM_SETTINGS_PATH', script.includes("export QWEN_CODE_SYSTEM_SETTINGS_PATH='/gen/demo.settings.json'"));
+  check('лаунчер: промпт -i с shQuote (апостроф + перенос внутри кавычек)', script.includes("-i 'строка 1\nit'\\''s конец'"), JSON.stringify(script));
+  check('лаунчер: --mcp-config, повторяемые -e и --allowed-mcp-server-names', script.includes("--mcp-config '/gen/demo.mcp.json'") && script.includes("-e 'ship' -e 'tools'") && script.includes("--allowed-mcp-server-names 'gitea'"));
+  check('лаунчер: без промпта флага -i нет', !qp.buildLauncherScript({ name: 'x', baseWords: ['qwen'] }).includes('-i '));
+
+  const projects = [{ name: 'a', path: '/r/a' }, { name: 'b', path: '/r/a/inner' }, { name: 'c', path: '/нет' }];
+  const owner = new Map([['/r/a/inner/wt', 'b']]);
+  check('резолвер: карта владельцев сильнее префикса', qp.resolveProject('/r/a/inner/wt', projects, owner).name === 'b');
+  check('резолвер: длиннейший префикс при вложенности', qp.resolveProject('/r/a/inner/other', projects, new Map()).name === 'b');
+  check('резолвер: обычный префикс', qp.resolveProject('/r/a/main.js', projects, null).name === 'a');
+  check('резолвер: чужой путь → null (без профиля)', qp.resolveProject('/совсем/другое', projects, owner) === null);
+  check('резолвер: точный корень проекта — свой проект (основной чекаут, В2)', qp.resolveProject('/r/a', projects, new Map()).name === 'a');
+  check('резолвер: точный корень вложенного проекта — свой, не родителя (В2)', qp.resolveProject('/r/a/inner', projects, new Map()).name === 'b');
+  const evilScript = qp.buildLauncherScript({ name: 'злой\nprintf PWNED > файл #', baseWords: ['qwen'], prompt: 'ок' });
+  check('лаунчер: перенос в имени проекта не создаёт исполняемой строки (В1)', !evilScript.includes('\nprintf') && /«злой printf PWNED > файл #»/.test(evilScript) && evilScript.trimEnd().split('\n').every((l) => l.startsWith('#') || l.startsWith('export ') || l.startsWith('exec ')), JSON.stringify(evilScript.split('\n')));
+  const noWrite = qp.ensureLauncher({ project: { name: 'p9', qwenFile: 'p9' }, profile: { prompt: 'x' }, genDir: path.join(tmp, 'gen-nowrite'), baseWords: ['qwen'], write: false });
+  check('ensureLauncher: write:false — пути вычислены, на диске ничего (dryRun без побочек, М2)', !!noWrite.launcherPath && !fs.existsSync(noWrite.launcherPath), noWrite.launcherPath);
+
+  const gen = path.join(tmp, 'gen-unit');
+  const noPf = qp.ensureLauncher({ project: { name: 'p1', qwenFile: 'p1' }, profile: { promptFile: path.join(tmp, 'нет-такого.md') }, genDir: gen, baseWords: ['qwen'] });
+  check('ensureLauncher: promptFile не читается → warning, лаунчер без -i (сессия стартует)', noPf.warnings.length === 1 && /promptFile/.test(noPf.warnings[0]) && !!noPf.launcherPath && !fs.readFileSync(noPf.launcherPath, 'utf8').includes('-i '), JSON.stringify(noPf.warnings));
+  fs.writeFileSync(path.join(tmp, 'p.md'), 'файловый промпт');
+  const withPf = qp.ensureLauncher({ project: { name: 'p1', qwenFile: 'p1' }, profile: { promptFile: path.join(tmp, 'p.md'), skills: { directories: [path.join(tmp, 'sk')] } }, genDir: gen, baseWords: ['qwen'], userSettingsPath: path.join(tmp, 'нет-user-settings.json') });
+  check('ensureLauncher: promptFile в -i; settings-файл с directories; сбой юзерских настроек не мешает', fs.readFileSync(withPf.launcherPath, 'utf8').includes("-i 'файловый промпт'") && !!withPf.settingsFile && (() => { const s = JSON.parse(fs.readFileSync(withPf.settingsFile, 'utf8')); return s.skills.directories.length === 1 && s.skills.directories[0] === path.resolve(path.join(tmp, 'sk')); })(), JSON.stringify(withPf));
+  const withMcp = qp.ensureLauncher({ project: { name: 'p2', qwenFile: 'p2' }, profile: { mcpServers: { d: { command: 'echo' } } }, genDir: gen, baseWords: ['qwen'] });
+  check('ensureLauncher: mcp.json пишется с mcpServers', withMcp.mcpFile === path.join(gen, 'p2.mcp.json') && JSON.parse(fs.readFileSync(withMcp.mcpFile, 'utf8')).mcpServers.d.command === 'echo');
+  const blockFile = path.join(tmp, 'blockfile');
+  fs.writeFileSync(blockFile, 'x');
+  const blocked = qp.ensureLauncher({ project: { name: 'p3', qwenFile: 'p3' }, profile: { prompt: 'x' }, genDir: blockFile, baseWords: ['qwen'] });
+  check('ensureLauncher: генерация невозможна → error без launcherPath (деградация «запуск без профиля»)', !!blocked.error && !blocked.launcherPath, blocked.error);
+  check('projectFileNames: коллизия → хеш-суффикс обоим, обычное имя без суффикса', (() => {
+    const m = qp.projectFileNames([{ name: 'a b' }, { name: 'a/b' }, { name: 'обычный' }]);
+    return m.get('a b') !== m.get('a/b') && /^a-b-[0-9a-f]{6}$/.test(m.get('a b')) && /^a-b-[0-9a-f]{6}$/.test(m.get('a/b')) && m.get('обычный') === 'project';
+  })());
 }
 
 function unitShipKit(tmp) {
@@ -614,6 +706,7 @@ async function main() {
 
   try {
     unitConfig(tmp);
+    unitQwenProfile(tmp);
     unitSplitUtf8();
     unitModel();
     unitShipKit(tmp);
@@ -630,13 +723,30 @@ async function main() {
 
     /* конфиг сервера */
     const port = await freePort();
+    // подмена qwen для ПРОФИЛЯ beta (1.11): пишет argv в лог, затем exec bash —
+    // сессия живёт и отвечает на ввод, живой qwen не запускается
+    const fakeQwen = path.join(tmp, 'fake-qwen.sh');
+    fs.writeFileSync(fakeQwen, [
+      '#!/bin/bash',
+      `printf '%s\\n' "$@" >> '${path.join(tmp, 'fake-qwen-args.log')}'`,
+      'exec bash',
+    ].join('\n'), { mode: 0o755 });
     const cfgPath = path.join(tmp, 'project-tree.json');
     fs.writeFileSync(cfgPath, JSON.stringify({
       host: '127.0.0.1',
       port,
       projects: [
         { name: 'alpha', path: repoA },
-        { name: 'beta', path: repoB },
+        {
+          name: 'beta', path: repoB, qwen: {
+            command: fakeQwen,
+            prompt: "ПРОФИЛЬ-ОК: это промпт проекта beta, с 'апострофом' и\nпереносом строки",
+            skills: { directories: [path.join(tmp, 'sk-extra')], enabled: ['one'], disabled: ['two'] },
+            mcpServers: { demo: { command: 'echo', args: ['hi'] } },
+            allowedMcpServers: ['demo'],
+            extensions: ['ext-a', 'ext-b'],
+          },
+        },
         { name: 'ghost', path: path.join(tmp, 'нет-такого-каталога') },
       ],
       editors: {
@@ -646,11 +756,11 @@ async function main() {
       },
       defaultEditor: 'nodemock',
       shell: 'bash',
-      qwen: 'bash', // подмена команды qwen для echo-пробы (живой qwen не запускаем)
+      qwen: 'bash', // подмена глобальной команды qwen для echo-пробы (живой qwen не запускаем)
       qwenRowsMultiplier: 2,
     }, null, 2));
 
-    const srv = await ServerUnderTest.start(cfgPath);
+    const srv = await ServerUnderTest.start(cfgPath, { WEBTREE_QWEN_GEN_DIR: path.join(tmp, 'web-tree-gen') });
 
     /* 2. скелет + /api/state */
     section('2. скелет: сервер поднялся, /api/state');
@@ -661,6 +771,12 @@ async function main() {
     check('defaultEditor', srv.state.defaultEditor === 'nodemock');
     check('state.qwen: команда из конфига, cli доступен', srv.state.qwen && srv.state.qwen.command === 'bash' && srv.state.qwen.available === true, JSON.stringify(srv.state.qwen));
     check('state.qwen: rowsMultiplier из конфига', srv.state.qwen && srv.state.qwen.rowsMultiplier === 2, JSON.stringify(srv.state.qwen && srv.state.qwen.rowsMultiplier));
+    check('state: qwen-профиль beta в projects[].qwen (счётчики)', (() => {
+      const b = srv.state.projects.find((x) => x.name === 'beta');
+      return b && b.qwen && b.qwen.hasProfile === true && b.qwen.prompt === true && b.qwen.mcpServers === 1 && b.qwen.extensions === 2 && b.qwen.allowedMcpServers === 1 && b.qwen.skillsDirectories === 1;
+    })(), JSON.stringify(srv.state.projects.map((x) => x.qwen)));
+    check('state: проект без профиля → qwen null (alpha)', (() => { const a = srv.state.projects.find((x) => x.name === 'alpha'); return a && a.qwen === null; })());
+    check('state: qwen.profileWarnings — массив (старт без проблем — пустой)', Array.isArray(srv.state.qwen.profileWarnings) && srv.state.qwen.profileWarnings.length === 0, JSON.stringify(srv.state.qwen.profileWarnings));
     check('режим терминала определён', ['tmux', 'expect', 'pipe'].includes(srv.state.terminalMode), `режим: ${srv.state.terminalMode} (tmux: ${srv.state.tmuxAvailable ? 'есть' : 'нет'}, expect: ${srv.state.expectAvailable ? 'есть' : 'нет'})`);
 
     /* 2b. статика: etag/304 — защита от «устаревшая страница из кэша Safari» */
@@ -953,6 +1069,45 @@ async function main() {
       passive.close();
       switched.close();
       sess.close();
+    }
+
+    /* 6e. qwen-профиль проекта (1.11): лаунчер вне ворктри, argv доезжает до fake-qwen */
+    section('6e. Qwen-профиль проекта (лаунчер вне ворктри, fake-qwen)');
+    {
+      const gen = path.join(tmp, 'web-tree-gen');
+      const launcher = path.join(gen, 'beta.sh');
+      const qb = await WSClient.connect(srv.port, `/term?cwd=${encodeURIComponent(bFeature)}&kind=qwen&cols=100&rows=30&switch=1`);
+      const helloB = await waitUntil(() => qb.ops.find((o) => o.op === 'hello' && o.alive === true), 5000);
+      check('6e: qwen-сессия профиля живёт (лаунчер → fake-qwen → exec bash)', !!helloB);
+      qb.send('echo PROFILE_OK\r');
+      const echoP = await waitUntil(() => qb.text.includes('PROFILE_OK'), 10000);
+      check('6e: сессия после лаунчера отвечает на ввод', !!echoP);
+      const logged = await waitUntil(() => { try { return fs.readFileSync(path.join(tmp, 'fake-qwen-args.log'), 'utf8'); } catch { return null; } }, 5000);
+      const lines = logged ? logged.split('\n') : [];
+      check('6e: argv доехал: -i, --mcp-config, --allowed-mcp-server-names, повторяемый -e',
+        lines.includes('-i') && lines.includes('--mcp-config') && lines.includes('--allowed-mcp-server-names') && lines.includes('demo') && lines.includes('ext-a') && lines.includes('ext-b'), JSON.stringify(lines));
+      check('6e: промпт с апострофом/переносом дошёл без порчи', lines.includes("ПРОФИЛЬ-ОК: это промпт проекта beta, с 'апострофом' и") && lines.includes('переносом строки'), JSON.stringify(lines.slice(0, 14)));
+      check('6e: --mcp-config указывает на сгенерированный beta.mcp.json', lines.includes(path.join(gen, 'beta.mcp.json')), lines[lines.indexOf('--mcp-config') + 1] || '');
+      check('6e: settings-файл скиллов: directories+enabled+disabled; в лаунчере подан через env', (() => {
+        const sh = fs.readFileSync(launcher, 'utf8');
+        const m = /export QWEN_CODE_SYSTEM_SETTINGS_PATH='([^']+)'/.exec(sh);
+        if (!m) return false;
+        const s = JSON.parse(fs.readFileSync(m[1], 'utf8'));
+        return s.skills.directories.includes(path.resolve(path.join(tmp, 'sk-extra'))) && s.skills.enabled.join() === 'one' && s.skills.disabled.join() === 'two';
+      })());
+      check("6e: лаунчер экранирует апостроф промпта ('\\''-форма)", fs.readFileSync(launcher, 'utf8').includes("'\\''"));
+      qb.close();
+
+      // нативное окно: dry-run скрипта с профилем — лаунчер вместо сырой команды
+      const twProf = await srv.post('/api/open/terminal', { path: bFeature, kind: 'qwen', dryRun: true });
+      const pc = twProf.body && twProf.body.scripts ? twProf.body.scripts.create : '';
+      check('6e: dryRun qwen-окна: exec bash <лаунчер>, маркер web-qwen::, сырого промпта нет',
+        twProf.status === 200 && pc.includes(`exec bash ${launcher}`) && /web-qwen::[0-9a-f]{10}/.test(pc) && !pc.includes('ПРОФИЛЬ-ОК'), pc.slice(0, 200));
+      check('6e: PID-файл qwen-окна по-прежнему kind+хеш cwd (биндинг не сломан)', /web-tree-pid\/qwen-[0-9a-f]{10}\.pid$/.test(twProf.body.pidFile || ''), twProf.body.pidFile);
+      const mtBefore = fs.statSync(launcher).mtimeMs;
+      await srv.post('/api/open/terminal', { path: bFeature, kind: 'qwen', dryRun: true });
+      check('6e: повторный dryRun не перезаписывает артефакты (write:false, М2)', fs.statSync(launcher).mtimeMs === mtBefore);
+      check('6e: ворктри остался чистым (web-tree не писал в него)', (await git(bFeature, ['status', '--porcelain'])).trim() === '');
     }
 
     if (srv.state.tmuxAvailable) {

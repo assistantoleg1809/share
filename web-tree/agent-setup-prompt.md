@@ -19,7 +19,8 @@ web-tree — локальная веб-диспетчерская: в брауз
 2. Какой редактор основной по умолчанию? Проверь, что его cli есть в PATH (`command -v <cli>`); если нет — предложи другой из найденных.
 3. Какая shell-оболочка для веб-терминала? Дефолт — моя `$SHELL` (проверь её наличие).
 4. Нужны ли сессии Qwen Code? Проверь `command -v qwen`; если нет — оставь ключ всё равно (кнопка даст подсказку) и сообщи мне.
-5. Порт: проверь, что свободен (дефолт 7843); занят — предложи соседний.
+5. Нужен ли какому-то проекту **qwen-профиль** (per-project набор запуска Qwen Code: начальный промпт, скиллы, MCP-серверы, расширения)? Если да — собери секцию `qwen` у этого проекта (схема ниже), все пути абсолютные.
+6. Порт: проверь, что свободен (дефолт 7843); занят — предложи соседний.
 
 ## Схема project-tree.json (каждый ключ описан)
 
@@ -28,7 +29,19 @@ web-tree — локальная веб-диспетчерская: в брауз
   "host": "127.0.0.1",
   "port": 7843,
   "projects": [
-    { "name": "my-project", "path": "/Users/me/projects/my-project" }
+    { "name": "my-project", "path": "/Users/me/projects/my-project" },
+    {
+      "name": "with-profile",
+      "path": "/Users/me/projects/other",
+      "qwen": {
+        "command": "qwen",
+        "prompt": "Начальный промпт проекта (исполняется сразу при старте сессии).",
+        "skills": { "directories": ["/Users/me/qwen-skills/common"], "enabled": ["ship"], "disabled": ["tutor"] },
+        "mcpServers": { "gitea": { "command": "node", "args": ["/Users/me/mcp/gitea.js"] } },
+        "allowedMcpServers": ["gitea"],
+        "extensions": ["ship-kit"]
+      }
+    }
   ],
   "editors": {
     "zed": { "cli": "zed", "apps": ["Zed"] },
@@ -48,6 +61,7 @@ web-tree — локальная веб-диспетчерская: в брауз
 - `port` — порт веб-интерфейса.
 - `projects[].name` — подпись в дереве (любая короткая строка).
 - `projects[].path` — абсолютный путь к корню git-проекта; если каталога нет — элемент останется с красным бейджем.
+- `projects[].qwen` — необязательный профиль запуска Qwen Code этого проекта: `command` (базовая команда, простые слова без кавычек), `prompt` или `promptFile` (начальный промпт), `skills` ({directories, enabled, disabled} — скиллы проекта), `mcpServers` (объект в формате mcpServers) или `mcpConfigFile` (готовый файл), `allowedMcpServers` (имена), `extensions` (имена; в запуске будут только они). Всё необязательно; без секции — глобальный `qwen`. Проекту без надобности секцию не добавляй.
 - `editors.<имя>.cli` — команда запуска редактора (ищется в PATH; если её нет, web-tree попробует `open -a <Приложение>` на macOS).
 - `editors.<имя>.apps` — кандидаты имён приложений macOS (варианты редакций: «IntelliJ IDEA», «IntelliJ IDEA Ultimate», «IntelliJ IDEA CE»; ищутся в /Applications и ~/Applications).
 - `defaultEditor` — какой редактор подсвечен по умолчанию; должен быть ключом из `editors`.

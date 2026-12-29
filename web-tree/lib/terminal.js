@@ -138,9 +138,11 @@ class TermSession {
     else this._startRelay();
   }
 
-  /** Слова команды запуска для текущего типа сессии. */
+  /** Слова команды запуска для текущего типа сессии. Для qwen — с учётом
+   *  профиля проекта (1.11): резолвер возвращает [bash, <лаунчер>] для ворктри
+   *  проекта с профилем, иначе прежний глобальный qwenArgv. */
   _commandWords() {
-    return this.kind === 'qwen' ? this.mgr.qwenArgv : [this.mgr.shell];
+    return this.kind === 'qwen' ? this.mgr.qwenArgvFor(this.cwd) : [this.mgr.shell];
   }
 
   _startRelay() {
@@ -149,9 +151,11 @@ class TermSession {
       this._fatal(`shell «${words[0]}» не проходит проверку имени — поправьте shell в конфиге`);
       return;
     }
-    if (this.kind === 'qwen' && !this.mgr.isQwenAvailable()) {
-      // честная деградация: кнопка есть, но запуск невозможен — говорим почему
-      this._fatal(`не найдено: cli «${words[0]}» в PATH — поставь qwen или поправь ключ «qwen» в project-tree.json`);
+    if (this.kind === 'qwen' && !this.mgr.isQwenAvailableFor(this.cwd)) {
+      // честная деградация: кнопка есть, но запуск невозможен — говорим почему;
+      // у профиля показываем его базовую команду (words[0] здесь — «bash» лаунчера)
+      const shown = this.mgr.qwenCmdwordFor(this.cwd) || words[0];
+      this._fatal(`не найдено: cli «${shown}» в PATH — поставь qwen или поправь ключ «qwen» в project-tree.json`);
       return;
     }
     const env = relayEnv(this.cols, this.rows);
@@ -522,12 +526,16 @@ class TermSession {
 
 class TerminalManager {
   /**
-   * @param {{shell: string, qwen?: string, modeOverride?: string}} opts
+   * @param {{shell: string, qwen?: string, modeOverride?: string,
+   *          qwenResolver?: (cwd: string) => {argv:string[], cmdword:string}|null}} opts
+   *        qwenResolver — per-project профиль (1.11): ворктри проекта с секцией
+   *        qwen получает [bash, <лаунчер>], остальные — глобальный qwenArgv.
    */
   constructor(opts) {
     this.shell = opts.shell;
     this.qwenCommand = String(opts.qwen || 'qwen').trim() || 'qwen';
     this.qwenArgv = this.qwenCommand.split(/\s+/).filter(Boolean);
+    this.qwenResolver = typeof opts.qwenResolver === 'function' ? opts.qwenResolver : null;
     // множитель высоты PTY для qwen-сессий: чат-ТUI рисует больше строк переписки
     // (эксперимент «вариант B» из консультации — проверить на живом qwen)
     this.qwenRowsMultiplier = clampInt(opts.qwenRowsMultiplier, 1, 1, 4);
@@ -547,6 +555,29 @@ class TerminalManager {
   /** Есть ли cli qwen-команды в PATH. */
   isQwenAvailable() {
     return !!findInPath(this.qwenArgv[0]);
+  }
+
+  /** Слова qwen-команды для ворктри: профиль (лаунчер) или глобальные. */
+  qwenArgvFor(cwd) {
+    const r = this.qwenResolver ? this.qwenResolver(cwd) : null;
+    return r ? r.argv : this.qwenArgv;
+  }
+
+  /** Слово базовой команды для ворктри (сообщение деградации, pgrep-валидация окна). */
+  qwenCmdwordFor(cwd) {
+    const r = this.qwenResolver ? this.qwenResolver(cwd) : null;
+    return r ? String(r.cmdword || '') : this.qwenArgv[0];
+  }
+
+  /** Доступность qwen для ворктри: у профиля — базовая команда профиля
+   *  (абсолютный путь → файл существует, иначе поиск в PATH). */
+  isQwenAvailableFor(cwd) {
+    const r = this.qwenResolver ? this.qwenResolver(cwd) : null;
+    if (!r) return this.isQwenAvailable();
+    const w0 = String(r.cmdword || '');
+    if (!w0) return false;
+    if (w0.includes('/')) return fs.existsSync(w0);
+    return !!findInPath(w0);
   }
 
   /** Подключение WS-клиента к сессии ворктри.

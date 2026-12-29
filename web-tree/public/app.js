@@ -8,7 +8,7 @@
 
   const POLL_MS = 4000;
   const BASE_FONT = 14;
-  const CLIENT_VERSION = '1.10.3'; // синхронно с package.json; selfcheck сверяет с сервером
+  const CLIENT_VERSION = '1.11.0'; // синхронно с package.json; selfcheck сверяет с сервером
   const RELOAD_KEY = 'webtree.autoreload'; // loop-guard автообновления вкладки
 
   async function api(path, opts) {
@@ -474,6 +474,18 @@
       qwenBtn.title = qwen.available
         ? `нативное окно Terminal.app с Qwen Code (команда: «${qwen.command || 'qwen'}»); повторный клик — фокус того же окна. Браузерный qwen заморожен (1.9)`
         : `cli «${(qwen.command || 'qwen').split(' ')[0]}» не найден в PATH — окно откроется, но qwen в нём не стартует`;
+      // qwen-профиль проекта (1.11): сводка набора в тултипе (кнопка применит его сама)
+      const projState = ((this.state && this.state.projects) || []).find((x) => x.name === project.name);
+      const qs = projState && projState.qwen;
+      if (qs) {
+        const bits = [];
+        if (qs.prompt || qs.promptFile) bits.push('промпт');
+        if (qs.skillsDirectories || qs.skillsEnabled || qs.skillsDisabled) bits.push(`скиллы (${qs.skillsDirectories} кат.${qs.skillsEnabled ? `, вкл: ${qs.skillsEnabled}` : ''}${qs.skillsDisabled ? `, выкл: ${qs.skillsDisabled}` : ''})`);
+        if (qs.mcpServers || qs.mcpConfigFile) bits.push(`MCP ${qs.mcpServers || ''}${qs.mcpConfigFile ? '(файл)' : ''}`.trim());
+        if (qs.allowedMcpServers) bits.push(`только MCP: ${qs.allowedMcpServers}`);
+        if (qs.extensions) bits.push(`расширения ${qs.extensions}`);
+        if (bits.length) qwenBtn.title += `. Профиль проекта: ${bits.join(' · ')} — применяется к новым сессиям автоматически`;
+      }
       qwenBtn.addEventListener('click', () => this.openNativeQwen(w.path));
       row2.appendChild(qwenBtn);
 

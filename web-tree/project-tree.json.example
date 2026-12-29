@@ -4,7 +4,18 @@
 
   "projects": [
     { "name": "share", "path": "~/projects/share" },
-    { "name": "demo", "path": "~/projects/demo" }
+    {
+      "name": "demo",
+      "path": "~/projects/demo",
+      "qwen": {
+        "command": "qwen",
+        "prompt": "Ты работаешь в ворктри проекта demo. Сначала прочитай QWEN.md.",
+        "skills": { "directories": ["~/qwen-skills/common"], "enabled": ["ship"], "disabled": ["tutor"] },
+        "mcpServers": { "gitea": { "command": "node", "args": ["/Users/oleg/mcp/gitea.js"] } },
+        "allowedMcpServers": ["gitea"],
+        "extensions": ["ship-kit"]
+      }
+    }
   ],
 
   "editors": {
