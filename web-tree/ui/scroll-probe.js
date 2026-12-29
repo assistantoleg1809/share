@@ -182,7 +182,12 @@ async function main() {
     await page.mouse.move(sp2.x + 8, sp2.y - 120, { steps: 5 });
     await page.mouse.up();
     const h1 = await page.evaluate(() => document.getElementById('term-panel').getBoundingClientRect().height);
-    check('drag края меняет высоту терминала', h1 > h0 + 50, `${Math.round(h0)} → ${Math.round(h1)}`);
+    // drag задаёт АБСОЛЮТНУЮ высоту: termH = workarea.clientHeight - clientY;
+    // курсор завершил на (sp2.y - 120). Сравнение с h0 (46%-дефолт) ложно —
+    // дефолт не привязан к позиции сплиттера (урок diag-drag, follow-up #10)
+    const waH = await page.evaluate(() => document.getElementById('workarea').clientHeight);
+    const expected = waH - (sp2.y - 120);
+    check('drag края меняет высоту терминала (абсолютная геометрия)', Math.abs(h1 - expected) < 10, `h1=${Math.round(h1)} ожидание≈${Math.round(expected)} (h0=${Math.round(h0)})`);
 
     // side-режим: терминал — правая колонка; сохранение и восстановление
     await page.locator('#term-side').click();

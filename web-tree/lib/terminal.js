@@ -588,7 +588,9 @@ class TerminalManager {
       ws.sendOp({ op: 'status', alive: false, reason: 'сессии нет — запусти терминал или Qwen-сессию', sessionless: true });
       return null;
     }
-    const ns = new TermSession(this, cwd, size, kind);
+    // осознанный запуск: если в tmux живёт СИРОТА другого типа (реестр пуст после
+    // рестарта сервера) — усыновляем её kind, иначе заспавним дубликат рядом
+    const ns = new TermSession(this, cwd, size, await this.orphanKind(cwd, kind));
     this.sessions.set(cwd, ns);
     await ns.start();
     ns.attach(ws);
@@ -621,6 +623,18 @@ class TerminalManager {
       return b.ok;
     }
     return false;
+  }
+
+  /** Фактический kind ОСИРОТЕВШЕЙ tmux-сессии (с сервера перезапустили, реестр
+   *  пуст): по живому tmux-имени wt-/wq-. Без этого attach с kind из URL заспавнит
+   *  дубликат рядом с осиротевшей сессией (дыра follow-up #10, вердикт агента). */
+  async orphanKind(cwd, requested) {
+    if (this.mode !== 'tmux' || !this.tmuxPath) return requested;
+    const a = await this.tmux(['has-session', '-t', this.tmuxNameFor(cwd, 'shell')]);
+    if (a.ok) return 'shell';
+    const b = await this.tmux(['has-session', '-t', this.tmuxNameFor(cwd, 'qwen')]);
+    if (b.ok) return 'qwen';
+    return requested;
   }
 
   tmuxNameFor(cwd, kind = 'shell') {

@@ -8,7 +8,7 @@
 
   const POLL_MS = 4000;
   const BASE_FONT = 14;
-  const CLIENT_VERSION = '1.6.1'; // синхронно с package.json; selfcheck сверяет с сервером
+  const CLIENT_VERSION = '1.7.0'; // синхронно с package.json; selfcheck сверяет с сервером
   const RELOAD_KEY = 'webtree.autoreload'; // loop-guard автообновления вкладки
 
   async function api(path, opts) {
@@ -242,6 +242,8 @@
         this.globalError(this._versionMismatch ? this._versionMismatch + ' — обнови вкладку (Cmd+R)' : '');
         this.renderTree();
         this.renderDetails();
+        // полоса сессий + бейдж «терминалов: N» живут на union с деревом
+        if (global.TermUI && global.TermUI.renderSessions) global.TermUI.renderSessions();
       } catch (e) {
         conn.textContent = 'сервер: недоступен';
         conn.dataset.kind = 'err';
@@ -456,9 +458,12 @@
       actions.appendChild(editorsRow);
 
       const row2 = el('div', 'row');
-      const termBtn = el('button', 'btn', w.terminalAlive ? '⌨ терминал (живой)' : '⌨ открыть терминал');
-      termBtn.title = 'оболочка «' + ((this.state && this.state.shell) || 'shell') + '» в этом ворктри';
-      termBtn.addEventListener('click', () => global.TermUI.open(w.path, 'shell'));
+      // главная кнопка — идемпотентная (follow-up #10, запрос Олега «новый
+      // терминал не открывать, если уже открыт»): при живой сессии любого
+      // kind — подключение к ней; рестарт — только ⟳ или подтверждение ниже
+      const termBtn = el('button', 'btn', w.terminalAlive ? '⌨ терминал проекта (живой)' : '⌨ терминал проекта');
+      termBtn.title = 'если терминал/Qwen этого ворктри уже открыт — подключит к нему, нового не создаст. Рестарт — «⟳» в панели терминала';
+      termBtn.addEventListener('click', () => global.TermUI.openTermProject(w.path, w.terminalAlive));
       row2.appendChild(termBtn);
 
       // Qwen-сессия: та же WS-механика /term, но команда запуска — qwen (ключ qwen в конфиге)
@@ -468,8 +473,16 @@
         ? `сессия Qwen Code в этом ворктри (команда: «${qwen.command || 'qwen'}»)` +
           (qwen.rowsMultiplier === 1 ? '. Видно мало строк чата? «qwenRowsMultiplier»: 2 в project-tree.json, затем ⏻ и запуск заново' : '')
         : `cli «${(qwen.command || 'qwen').split(' ')[0]}» не найден в PATH — сессия не стартует, панель покажет подсказку`;
-      qwenBtn.addEventListener('click', () => global.TermUI.open(w.path, 'qwen'));
+      qwenBtn.addEventListener('click', () => this.switchSession(w, 'qwen'));
       row2.appendChild(qwenBtn);
+
+      // явный запуск shell поверх живой сессии — с подтверждением (деструктив)
+      if (w.terminalAlive) {
+        const shellSwitch = el('button', 'btn', '⌨ запустить терминал');
+        shellSwitch.title = 'перезапустить живую сессию как терминал (с подтверждением)';
+        shellSwitch.addEventListener('click', () => this.switchSession(w, 'shell'));
+        row2.appendChild(shellSwitch);
+      }
 
       const createBtn = el('button', 'btn', '⑃ создать ворктри из этого');
       createBtn.title = 'новая ветка и чекаут на базе текущей';
@@ -490,6 +503,45 @@
 
       // ship-kit: блок только если в ворктри есть .qwen/tmp/ship-kit
       if (w.shipkit) root.appendChild(this.renderShipKit(w.shipkit));
+    },
+
+    /** Осознанное переключение типа сессии (follow-up #10): живая сессия того же
+     *  kind — attach без вопросов; запуск при живой сессии (возможно другого
+     *  типа — дерево kind не знает) — через подтверждение: рестарт деструктивен
+     *  и не должен случаться «по недосмотру». */
+    async switchSession(w, kind) {
+      const c = global.TermUI && global.TermUI.conns ? global.TermUI.conns.get(w.path) : null;
+      if (!w.terminalAlive || (c && c.alive && c.kind === kind)) return global.TermUI.open(w.path, kind);
+      const ok = await this.openConfirmModal(
+        'Сессия будет перезапущена',
+        `В ворктри «${w.branch || '…'}» живёт сессия. Запуск «${kind === 'qwen' ? 'Qwen-сессии' : 'терминала'}» перезапустит её, если она другого типа (текущее состояние будет потеряно). Если это уже ${kind === 'qwen' ? 'Qwen-сессия' : 'терминал'} — просто подключимся.`,
+        kind === 'qwen' ? 'Запустить Qwen-сессию' : 'Запустить терминал'
+      );
+      if (ok) global.TermUI.open(w.path, kind);
+    },
+
+    /** Диалог подтверждения (modal-root): промис boolean. */
+    openConfirmModal(title, text, okLabel) {
+      return new Promise((resolve) => {
+        const root = document.getElementById('modal-root');
+        root.textContent = '';
+        const back = el('div', 'modal-back');
+        const box = el('div', 'modal');
+        box.appendChild(el('div', 'modal-title', title));
+        const body = el('div', 'muted', text);
+        body.style.marginBottom = '12px';
+        box.appendChild(body);
+        const row = el('div', 'row');
+        const cancel = el('button', 'btn', 'Отмена');
+        cancel.addEventListener('click', () => { root.textContent = ''; resolve(false); });
+        const ok = el('button', 'btn danger', okLabel || 'Продолжить');
+        ok.addEventListener('click', () => { root.textContent = ''; resolve(true); });
+        row.appendChild(cancel);
+        row.appendChild(ok);
+        box.appendChild(row);
+        back.appendChild(box);
+        root.appendChild(back);
+      });
     },
 
     /* ── ship-kit ───────────────────────────────────────────────── */

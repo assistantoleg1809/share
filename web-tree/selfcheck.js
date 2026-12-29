@@ -684,6 +684,13 @@ async function main() {
     check('term.js: wheel-гейт пишет view.stick (не теневой this.stick)', /const view = this\.view;/.test(termSrc) && !/this\.stick = false/.test(termSrc), 'this.stick=false не осталось');
     check('term.js: колесо над qwen/altScreen ВСЕГДА в приложение (boundary-ступени нет)', /appOwns/.test(termSrc) && /view\.stick = true; \/\/ панель зеркалит/.test(termSrc) && !/atTop/.test(termSrc));
     check('term.js: qwen получает стрелки даже при mouse-tracking (SGR-мышь только alt-screen)', /forceArrows = conn\.kind === 'qwen'/.test(termSrc) && /sgrMouse: forceArrows \? false : conn\.model\.sgrMouse/.test(termSrc));
+    // полоса сессий (follow-up #10) + идемпотентные терминалы
+    const idxHtml = idxText;
+    check('index: полоса сессий + бейдж «терминалов: N»', /id="term-sessions"/.test(idxHtml) && /id="sessions-badge"/.test(idxHtml));
+    check('term.js: полоса (renderSessions/switchTo/attachAlive)', /renderSessions/.test(termSrc) && /switchTo\(/.test(termSrc) && /attachAlive\(/.test(termSrc));
+    check('app.js: идемпотентная кнопка + confirm на переключение типа', /openTermProject/.test(appJsSrc) && /switchSession/.test(appJsSrc) && /openConfirmModal/.test(appJsSrc));
+    const termLibSrc = fs.readFileSync(path.join(ROOT, 'lib', 'terminal.js'), 'utf8');
+    check('terminal.js: сироты tmux — attach усыновляет kind (orphanKind)', /orphanKind/.test(termLibSrc));
 
     /* 3. дерево */
     section('3. /api/tree на двух tmp-репо');

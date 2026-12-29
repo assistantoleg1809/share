@@ -11,6 +11,7 @@
   <header class="topbar">
     <div class="brand">🌳 Проекты → ворктри</div>
     <span id="conn-badge" class="chip" data-kind="">—</span>
+    <span id="sessions-badge" class="chip" data-kind="" hidden title="открытые терминалы/qwen-сессии (полоса — в панели терминала)"></span>
     <span class="spacer"></span>
     <span id="server-info" class="muted ellipsis"></span>
     <span id="updated" class="muted"></span>
@@ -43,6 +44,7 @@
         <button id="term-kill" class="btn sm danger" title="завершить сессию (shell умрёт)">⏻</button>
         <button id="term-close" class="btn sm" title="скрыть панель (сессия живёт)">✕</button>
       </div>
+      <div id="term-sessions" class="term-sessions" hidden title="открытые сессии: клик — переключиться · колесо — прокрутка"></div>
       <div id="term-body" class="term-body" tabindex="0" spellcheck="false" autocomplete="off" title="колесо над qwen = скролл qwen (стрелки в приложение) · Shift+колесо или полоса — скроллбэк панели">
         <div id="term-sizer">
           <div id="term-probe" class="term-line" aria-hidden="true"></div>

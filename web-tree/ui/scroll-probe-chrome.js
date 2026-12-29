@@ -102,7 +102,7 @@ async function main() {
 
     /* ── A. shell-сессия: колесо читает скроллбэк панели ── */
     await page.locator('.project').nth(0).locator('.worktree').nth(0).click();
-    await page.locator('#details button', { hasText: 'открыть терминал' }).click();
+    await page.locator('#details button', { hasText: 'терминал' }).first().click(); // «⌨ терминал проекта»
     const alive = await page.locator('#term-status', { hasText: 'сессия жива' }).waitFor({ timeout: 10000 }).then(() => true).catch(() => false);
     check('shell-сессия стартовала в Chrome', alive);
 

@@ -183,6 +183,11 @@
       document.getElementById('term-restart').addEventListener('click', () => this.restart());
       document.getElementById('term-kill').addEventListener('click', () => this.kill());
       document.getElementById('term-resize-apply').addEventListener('click', () => this._recreateUnderPanel());
+      // полоса сессий: вертикальное колесо над ней скроллит чипы горизонтально
+      const strip = document.getElementById('term-sessions');
+      if (strip) strip.addEventListener('wheel', (e) => {
+        if (!e.deltaX) { strip.scrollLeft += e.deltaY; e.preventDefault(); }
+      }, { passive: false });
       // догрузка истории (tmux): скролл к верху живой сессии → capture-pane глубже
       this.body.addEventListener('scroll', () => {
         const conn = this.activeConn();
@@ -265,6 +270,7 @@
           this.view.reset(conn.model);
           if (conn.mode !== 'tmux' && conn.fixedCols) this.view.fitFixed(conn.fixedCols);
           this.body.focus();
+          this.renderSessions();
           return;
         }
         // осознанный старт: смена типа (рестарт на сервере) или оживление мёртвой —
@@ -328,6 +334,103 @@
     /** Скрыть панель: соединения НЕ рвём — вернулся, всё на месте. */
     hide() { this.panel.hidden = true; this.panelOpen = false; },
 
+    /** «⌨ терминал проекта»: если в ворктри живая сессия любого kind —
+     *  подключаемся к НЕЙ (пассивный attach, рестарта нет); иначе запускаем
+     *  shell. Идемпотентность из запроса Олега (#10): новый терминал не
+     *  открывается, если терминал уже открыт. */
+    openTermProject(cwd, aliveKnown) {
+      if (aliveKnown) this.attachAlive(cwd);
+      else this.open(cwd, 'shell');
+    },
+
+    /** Пассивное подключение к живой сессии (kind узнаем из hello) с тостом. */
+    attachAlive(cwd) {
+      const conn = this.conns.get(cwd);
+      if (conn && conn.ws && conn.ws.readyState === WebSocket.OPEN && !conn.sessionless) {
+        this._setActive(cwd);
+        this._syncToolbar(conn);
+        this.view.reset(conn.model);
+        if (conn.mode !== 'tmux' && conn.fixedCols) this.view.fitFixed(conn.fixedCols);
+        this.view.render();
+        this.body.focus();
+        this.renderSessions();
+        return;
+      }
+      if (conn && conn.ws) this._dropConnRecord(cwd); // мёртвый сокет — чистим
+      const fresh = this._newConn(cwd, 'shell');
+      fresh._attachToast = true; // hello скажет фактический kind — сообщим тостом
+      this._setActive(cwd);
+      this._connect(fresh, { switch: false });
+    },
+
+    /** Клик по чипу полосы сессий: переключение на сессию ворктри. Живая —
+     *  re-attach, мёртвая с локальной историей — чтение истории, живая на
+     *  сервере без локального conn — пассивное подключение. */
+    switchTo(cwd) {
+      const conn = this.conns.get(cwd);
+      if (conn) {
+        this._setActive(cwd);
+        this._syncToolbar(conn);
+        this.view.reset(conn.model);
+        if (conn.mode !== 'tmux' && conn.fixedCols) this.view.fitFixed(conn.fixedCols);
+        document.getElementById('term-dead').hidden = conn.alive !== false;
+        this.view.render();
+        this._updateCounters();
+        this.body.focus();
+        this.renderSessions();
+        return;
+      }
+      const aliveInTree = global.App && global.App.treeHasTerminalAlive ? global.App.treeHasTerminalAlive(cwd) : false;
+      if (aliveInTree) this.attachAlive(cwd);
+      else this._setActive(cwd); // мёртвая и без сервера — пустое состояние
+    },
+
+    /** Полоса открытых сессий (follow-up #10, гибрид tmux×VS Code): чип на
+     *  каждую сессию — union локального реестра и дерева (terminalAlive, в т.ч.
+     *  сироты tmux после рестарта сервера). Стабильный порядок: conns, затем
+     *  деревные; активный подсвечен. */
+    renderSessions() {
+      const strip = document.getElementById('term-sessions');
+      if (!strip) return;
+      const items = [];
+      const seen = new Set();
+      for (const [cwd, c] of this.conns) {
+        seen.add(cwd);
+        items.push({ cwd, conn: c });
+      }
+      const tree = global.App && global.App.tree ? global.App.tree : [];
+      for (const p of tree) for (const w of p.worktrees || []) {
+        if (seen.has(w.path) || !w.terminalAlive) continue;
+        items.push({ cwd: w.path, conn: null });
+      }
+      // бейдж в шапке — навигационная подсказка при скрытой панели
+      const badge = document.getElementById('sessions-badge');
+      if (badge) {
+        badge.textContent = `терминалов: ${items.length}`;
+        badge.hidden = items.length === 0;
+      }
+      strip.textContent = '';
+      if (!items.length) { strip.hidden = true; return; }
+      strip.hidden = false;
+      for (const it of items) {
+        const meta = global.App && global.App.treeMeta ? global.App.treeMeta(it.cwd) : null;
+        const chip = document.createElement('button');
+        chip.className = 'sess-chip' + (it.cwd === this.active ? ' active' : '');
+        const dot = document.createElement('span');
+        dot.className = 'sess-dot' + (it.conn ? (it.conn.alive === false ? ' dead' : ' on') : ' bg');
+        chip.appendChild(dot);
+        const label = document.createElement('span');
+        label.className = 'sess-label';
+        label.textContent = `${meta ? meta.project : (it.cwd.split('/').pop() || '?')}${meta && meta.branch ? '·' + meta.branch : ''}`;
+        chip.appendChild(label);
+        if (it.conn && it.conn.kind === 'qwen') chip.appendChild(document.createTextNode(' 🤖'));
+        chip.title = (it.cwd) + (it.conn ? (it.conn.alive === false ? ' — сессия завершена (история читается)' : ' — живая') : ' — живая в другом контексте, подключиться');
+        chip.addEventListener('click', () => this.switchTo(it.cwd));
+        strip.appendChild(chip);
+        if (it.cwd === this.active) requestAnimationFrame(() => chip.scrollIntoView({ inline: 'nearest', block: 'nearest' }));
+      }
+    },
+
     focus() { if (!this.panel.hidden) this.body.focus(); },
 
     /** Удаление ворктри: прибить клиентскую сессию и убрать из реестра. */
@@ -342,6 +445,7 @@
         this._renderEmptyState('ворктри удалён — сессия закрыта');
         this._syncToolbar(null);
       }
+      this.renderSessions();
     },
 
     /** Путь ворктри в тулбаре, когда сессии нет (conn отсутствует). */
@@ -399,9 +503,10 @@
         return;
       }
       conn.ws.onmessage = (e) => this._onFrame(conn, e.data);
-      conn.ws.onopen = () => { if (this.active === conn.cwd) this._setStatus('open', 'живое соединение'); };
+      conn.ws.onopen = () => { if (this.active === conn.cwd) this._setStatus('open', 'живое соединение'); this.renderSessions(); };
       conn.ws.onclose = (e) => {
         conn.ws = null; // сокет мёртв; модель и история локальна
+        this.renderSessions();
         if (this.active === conn.cwd) {
           this._setStatus('closed', `соединение закрыто${e.reason ? ': ' + e.reason : ''} (${e.code})`);
           this._renderEmptyState('нет соединения — «⟳» переподключит', conn);
@@ -424,6 +529,7 @@
       this.panel.hidden = false;
       this.panelOpen = true;
       if (this.view) this.view.stick = true; // новая выбранная сессия — начинаем с живого хвоста
+      if (this.conns) this.renderSessions();
     },
 
     _syncToolbar(conn) {
@@ -515,6 +621,12 @@
         case 'hello':
           conn.mode = o.mode;
           conn.alive = !!o.alive;
+          if (conn._attachToast) {
+            conn._attachToast = false;
+            if (conn.alive && global.App && global.App.toast) {
+              global.App.toast(o.kind === 'qwen' ? 'подключён к живой Qwen-сессии' : 'подключён к живому терминалу', 'ok');
+            }
+          }
           if (o.sessionless) {
             conn.sessionless = true;
             conn.alive = false;
@@ -545,6 +657,7 @@
             if (isActive) this.view.fitFixed(conn.fixedCols);
           }
           if (isActive) this._updateAlive(conn, o.alive ? null : 'сессия не жива');
+          this.renderSessions();
           break;
         case 'status':
           conn.alive = !!o.alive;
@@ -559,6 +672,7 @@
             this._syncToolbar(conn);
             this._updateAlive(conn, o.reason);
           }
+          this.renderSessions();
           break;
         case 'history':
           // догрузка истории (tmux capture): заменяем модель полным экраном+буфером.
