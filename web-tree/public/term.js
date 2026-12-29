@@ -670,6 +670,9 @@
 
     _onKey(e) {
       if (e.metaKey) return; // Cmd — копипаст остаётся браузеру
+      // IME-ввод (CJK): keydown 229/Process — текст придёт через composition/paste,
+      // а не через keydown — пропускаем, иначе ввод сыплется мусором (xterm.js CompositionHelper)
+      if (e.isComposing || e.keyCode === 229 || e.key === 'Process') return;
       // Shift+PageUp/PageDown — скроллбэк панели (как в терминалах), не уходит в qwen:
       // без Shift клавиши прокрутки по дизайну идут в приложение — иначе
       // «читать историю клавиатурой» невозможно вовсе
@@ -679,13 +682,14 @@
         this.view.body.scrollBy({ top: dir * this.view.body.clientHeight * 0.85 });
         return;
       }
-      const b = this._keyBytes(e);
+      const conn = this.activeConn();
+      const b = this._keyBytes(e, !!(conn && conn.model && conn.model.cursorKeysApp));
       if (b === null) return;
       e.preventDefault();
       this._sendRaw(b);
     },
 
-    _keyBytes(e) {
+    _keyBytes(e, cursorKeysApp) {
       const k = e.key;
       // модифицированные клавиши → xterm-последовательности: Shift+Tab = BackTab (ESC[Z),
       // Shift/Ctrl/Alt + стрелки/Home/End/PgUp/PgDn/Del/Ins = CSI 1;<mod>X (mod: 1+shift,
@@ -696,8 +700,14 @@
         if (e.shiftKey) mod += 1;
         if (e.altKey) mod += 2;
         if (e.ctrlKey) mod += 4;
-        const nav = { ArrowUp: 'A', ArrowDown: 'B', ArrowRight: 'C', ArrowLeft: 'D', Home: 'H', End: 'F', PageUp: '5', PageDown: '6', Insert: '2', Delete: '3' }[k];
-        if (nav !== undefined) return nav.endsWith('~') ? `\x1b[${nav};${mod}~` : `\x1b[1;${mod}${nav}`;
+        const csi1 = { ArrowUp: 'A', ArrowDown: 'B', ArrowRight: 'C', ArrowLeft: 'D', Home: 'H', End: 'F' }[k];
+        const tilde = { PageUp: '5', PageDown: '6', Insert: '2', Delete: '3' }[k];
+        if (tilde !== undefined) {
+          // Shift/Ctrl+Ins — системный копипаст, в терминал не слать (xterm.js); Alt+Ins — слать
+          if (k === 'Insert' && (mod === 2 || mod === 5)) return null;
+          return `\x1b[${tilde};${mod}~`;
+        }
+        if (csi1 !== undefined) return `\x1b[1;${mod}${csi1}`;
         if (k === 'Tab') {
           if (e.shiftKey && !e.ctrlKey && !e.altKey) return '\x1b[Z'; // BackTab — «Shift+Tab» qwen
           return null; // Ctrl/Alt+Tab — перехватывает ОС/браузер
@@ -724,6 +734,7 @@
         return null;
       }
       if (e.altKey && !e.ctrlKey) {
+        if (k === 'Backspace') return '\x1b\x7f'; // Alt+Backspace = удалить слово назад (readline)
         if (k && k.length === 1) return '\x1b' + k;
         return null;
       }
@@ -732,12 +743,12 @@
         case 'Backspace': return '\x7f';
         case 'Tab': return '\t';
         case 'Escape': return '\x1b';
-        case 'ArrowUp': return '\x1b[A';
-        case 'ArrowDown': return '\x1b[B';
-        case 'ArrowRight': return '\x1b[C';
-        case 'ArrowLeft': return '\x1b[D';
-        case 'Home': return '\x1b[H';
-        case 'End': return '\x1b[F';
+        case 'ArrowUp': return cursorKeysApp ? '\x1bOA' : '\x1b[A';
+        case 'ArrowDown': return cursorKeysApp ? '\x1bOB' : '\x1b[B';
+        case 'ArrowRight': return cursorKeysApp ? '\x1bOC' : '\x1b[C';
+        case 'ArrowLeft': return cursorKeysApp ? '\x1bOD' : '\x1b[D';
+        case 'Home': return cursorKeysApp ? '\x1bOH' : '\x1b[H';
+        case 'End': return cursorKeysApp ? '\x1bOF' : '\x1b[F';
         case 'Delete': return '\x1b[3~';
         case 'Insert': return '\x1b[2~';
         case 'PageUp': return '\x1b[5~';

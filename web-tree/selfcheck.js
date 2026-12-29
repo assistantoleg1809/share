@@ -305,10 +305,14 @@ function unitWheelToBytes() {
   check('-90px = 5 строк → пять стрелок вверх', r2.bytes === '\x1b[A'.repeat(5) && r2.rest === 0, JSON.stringify(r2.bytes));
   const r3 = wt(17, 18, {});
   check('17px < строка → 0 стрелок, остаток копится', r3.bytes === '' && r3.rest === 17, JSON.stringify(r3));
-  const rm = wt(108, 18, { sgrMouse: true }); // 6 строк
+  const rm = wt(108, 18, { mouseTracking: 1006, sgrMouse: true }); // 6 строк
   const mPress = (rm.bytes.match(/\x1b\[<65;1;M/g) || []).length;
   const mRel = (rm.bytes.match(/\x1b\[<65;1;m/g) || []).length;
   check('sgrMouse: SGR press+release на каждую строку', mPress === 6 && mRel === 6, JSON.stringify(rm.bytes));
+  const rmNoTrack = wt(108, 18, { sgrMouse: true }); // 1006 без tracking — мышь не включена
+  check('sgrMouse без mouseTracking → стрелки (гейт)', (rmNoTrack.bytes.match(/\x1b\[B/g) || []).length === 6);
+  const rk = wt(90, 18, { cursorKeysApp: true });
+  check('cursorKeysApp: стрелки SS3', rk.bytes === '\x1bOB'.repeat(5), JSON.stringify(rk.bytes.slice(0, 12)));
   const big = wt(10000, 18, {});
   check('кап 6 стрелок на событие', (big.bytes.match(/\x1b\[B/g) || []).length === 6);
   // аккумуляция мелких дельт вызывающим: остаток не теряется
