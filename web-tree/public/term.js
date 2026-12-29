@@ -593,6 +593,15 @@
 
     _onKey(e) {
       if (e.metaKey) return; // Cmd — копипаст остаётся браузеру
+      // Shift+PageUp/PageDown — скроллбэк панели (как в терминалах), не уходит в qwen:
+      // без Shift клавиши прокрутки по дизайну идут в приложение — иначе
+      // «читать историю клавиатурой» невозможно вовсе
+      if (e.shiftKey && !e.ctrlKey && !e.altKey && (e.key === 'PageUp' || e.key === 'PageDown')) {
+        e.preventDefault();
+        const dir = e.key === 'PageUp' ? -1 : 1;
+        this.view.body.scrollBy({ top: dir * this.view.body.clientHeight * 0.85 });
+        return;
+      }
       const b = this._keyBytes(e);
       if (b === null) return;
       e.preventDefault();
