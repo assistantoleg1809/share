@@ -687,6 +687,29 @@
 
     _keyBytes(e) {
       const k = e.key;
+      // модифицированные клавиши → xterm-последовательности: Shift+Tab = BackTab (ESC[Z),
+      // Shift/Ctrl/Alt + стрелки/Home/End/PgUp/PgDn/Del/Ins = CSI 1;<mod>X (mod: 1+shift,
+      // +2=alt, +4=ctrl) — так их кодируют VS Code/xterm-совместимые приложения (qwen/ink парсит);
+      // Shift+Enter = submit ('\r'), Ctrl+Enter = перенос ('\n') — поведение прежнее сохранено
+      if (e.shiftKey || e.altKey || e.ctrlKey) {
+        let mod = 1;
+        if (e.shiftKey) mod += 1;
+        if (e.altKey) mod += 2;
+        if (e.ctrlKey) mod += 4;
+        const nav = { ArrowUp: 'A', ArrowDown: 'B', ArrowRight: 'C', ArrowLeft: 'D', Home: 'H', End: 'F', PageUp: '5', PageDown: '6', Insert: '2', Delete: '3' }[k];
+        if (nav !== undefined) return nav.endsWith('~') ? `\x1b[${nav};${mod}~` : `\x1b[1;${mod}${nav}`;
+        if (k === 'Tab') {
+          if (e.shiftKey && !e.ctrlKey && !e.altKey) return '\x1b[Z'; // BackTab — «Shift+Tab» qwen
+          return null; // Ctrl/Alt+Tab — перехватывает ОС/браузер
+        }
+        if (k === 'Enter') return mod === 5 ? '\n' : '\r';
+        if (k === ' ') return e.ctrlKey ? '\x00' : ' ';
+        if (k.length === 1) {
+          if (e.ctrlKey) return null; // Ctrl(+Shift)+символ — не терминальный ввод
+          return '\x1b' + k; // Alt+печатный — ESC-префикс (meta)
+        }
+        return null;
+      }
       if (e.ctrlKey && !e.altKey) {
         if (k >= 'a' && k <= 'z') {
           if (k === 'c' && String(global.getSelection ? global.getSelection() : '')) return null; // есть выделение — пусть копирует
