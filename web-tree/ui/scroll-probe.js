@@ -71,11 +71,13 @@ async function main() {
     await page.locator('#tree .worktree').first().waitFor({ timeout: 10000 });
     check('дерево отрисовалось, проекты раскрыты', (await page.locator('#tree .worktree').count()) >= 2);
 
-    // выбор demo-alpha/master → панель деталей → запуск Qwen-сессии (bash)
+    // выбор demo-alpha/master → панель деталей → SHELL-сессия (политика 1.6:
+    // колесо над qwen уходит стрелками в приложение — нативные wheel-чеки
+    // гоняем на shell; «терминал» матчит оба варианта label кнопки)
     await page.locator('.project').nth(0).locator('.worktree').nth(0).click();
-    await page.locator('#details button', { hasText: 'Qwen-сессия' }).click();
+    await page.locator('#details button', { hasText: 'терминал' }).first().click();
     const alive = await page.locator('#term-status', { hasText: 'сессия жива' }).waitFor({ timeout: 10000 }).then(() => true).catch(() => false);
-    check('qwen-сессия (подмена bash) стартовала: «сессия жива»', alive);
+    check('shell-сессия стартовала: «сессия жива»', alive);
 
     // большой вывод → должен появиться скроллбэк.
     // ВАЖНО: команда чисто ASCII — playwright type для не-ASCII использует
@@ -168,9 +170,9 @@ async function main() {
     const w2 = await page.evaluate(() => document.getElementById('tree').getBoundingClientRect().width);
     check('после reload ширина дерева восстановлена', Math.abs(w2 - w1) < 4, `${Math.round(w1)} → ${Math.round(w2)}`);
 
-    // после reload панель скрыта (README п.3) — переоткрываем: re-attach к живой qwen-сессии
+    // после reload панель скрыта (README п.3) — переоткрываем: re-attach к живой shell-сессии
     await page.locator('.project').nth(0).locator('.worktree').nth(0).click();
-    await page.locator('#details button', { hasText: 'Qwen-сессия' }).click();
+    await page.locator('#details button', { hasText: 'терминал' }).first().click();
     await page.locator('#term-status', { hasText: 'сессия жива' }).waitFor({ timeout: 10000 });
 
     const h0 = await page.evaluate(() => document.getElementById('term-panel').getBoundingClientRect().height);

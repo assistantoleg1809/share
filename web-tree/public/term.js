@@ -197,14 +197,14 @@
       } else {
         global.addEventListener('resize', () => this._onPanelResize());
       }
-      // колесо/трекпад — гейт-лестница (консультация follow-up #7, канон xterm.js
-      // PR #6449 + iTerm2 alternate scroll): Shift/Ctrl = браузеру; есть скроллбэк
-      // и колесо не у границы = нативный скролл панели; у границы (или ТUI вписан)
-      // = стрелки в приложение, но ТОЛЬКО когда оно владеет вертикалью (qwen или
-      // alt-screen 1049) — стрелки в обычный bash портят промпт (вверх = история).
-      // ВАЖНО: флаг автоскролла живёт на view (его читает _renderNow) — запись
-      // this.stick создавала теневое свойство на TermUI, stick не снимался,
-      // и колесо «не работало» (панель снапилась вниз каждым кадром).
+      // колесо/трекпад (follow-up #8 по живому фидбеку Олега: «колесо листает
+      // панель, а внутренний скролл qwen — нет»): Shift/Ctrl = браузеру; если
+      // вертикаль принадлежит приложению (qwen или alt-screen 1049 — less/vim
+      // внутри shell), колесо ВСЕГДА уходит в него — SGR-мышь при tracking+1006,
+      // иначе стрелки, как alternate scroll в iTerm2; панель зеркалит экран
+      // приложения (stick=true). Панельный скроллбэк в qwen-сессии — Shift+колесо
+      // или полоса прокрутки. Обычный shell — колесо читает скроллбэк панели,
+      // стрелки не шлются (вверх = история команд, портит промпт).
       const view = this.view;
       this.body.addEventListener('wheel', (e) => {
         if (e.shiftKey || e.ctrlKey) {
@@ -212,25 +212,17 @@
           return;
         }
         const conn = this.activeConn();
-        const b = view.body;
-        const native = b.scrollHeight > b.clientHeight + 4;
-        const atTop = b.scrollTop <= 0;
-        const atBottom = b.scrollTop + b.clientHeight >= b.scrollHeight - 4;
-        const down = e.deltaY > 0;
-        if (native && !((down && atBottom) || (!down && atTop))) {
-          // ступень «б»: читаем скроллбэк панели колесом
+        const appOwns = !!(conn && conn.alive && (conn.kind === 'qwen' || (conn.model && conn.model.altScreen)));
+        if (!appOwns) {
+          const b = view.body;
+          const atBottom = b.scrollTop + b.clientHeight >= b.scrollHeight - 4;
           if (e.deltaY < 0) view.stick = false;
           else if (atBottom) view.stick = true;
           return;
         }
-        const appOwns = !!(conn && (conn.kind === 'qwen' || (conn.model && conn.model.altScreen)));
-        if (!conn || !conn.alive || !appOwns) {
-          if (e.deltaY < 0) view.stick = false;
-          else if (atBottom) view.stick = true;
-          return;
-        }
-        // ступени «а»/«в»: приложение владеет вертикалью — колесо = стрелки/мышь
+        // вертикаль принадлежит приложению: колесо = его ввод
         e.preventDefault(); // passive:false — иначе Chrome тихо не применит
+        view.stick = true; // панель зеркалит текущий экран приложения
         if (!conn.ws || conn.ws.readyState !== WebSocket.OPEN) return;
         const lineH = view.lineH || 18;
         const dm = e.deltaMode;

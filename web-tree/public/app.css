@@ -367,7 +367,15 @@ body.dragging-split { user-select: none !important; -webkit-user-select: none !i
   color: #d4d8e1;
   white-space: pre;
   cursor: text;
+  /* скроллбэк панели: колесо над qwen уходит в приложение, панель листают
+     Shift+колесо или этой полосой (заметность в Chrome + Safari) */
+  scrollbar-width: thin;
+  scrollbar-color: #3a4150 transparent;
 }
+.term-body::-webkit-scrollbar { width: 10px; }
+.term-body::-webkit-scrollbar-thumb { background: #3a4150; border-radius: 5px; }
+.term-body::-webkit-scrollbar-thumb:hover { background: #4a5468; }
+.term-body::-webkit-scrollbar-track { background: transparent; }
 #term-sizer { position: relative; min-height: 100%; }
 .term-line {
   position: absolute;
