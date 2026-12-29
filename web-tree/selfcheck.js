@@ -774,6 +774,7 @@ async function main() {
     check('create shell: cd + PID-файл + exec + маркер web-tree:: + возврат tty', sc.create.includes(`cd \\"${fs.realpathSync(repoA)}\\"`) && /echo \$\$ >/.test(sc.create) && /exec bash/.test(sc.create) && /web-tree::[0-9a-f]{10}/.test(sc.create) && /return \(tty of t\)/.test(sc.create));
     check('create shell: PID-файл в web-tree-pid', sc.create.includes('web-tree-pid'));
     check('focus: поднимает окно и выбирает таб (только целые числа)', /set index of w to 1/.test(sc.focus) && /set selected tab of w to tab/.test(sc.focus));
+    check('focus: выбор таба в try-гарде (Terminal бросает -10006 на уже выбранный таб)', /try/.test(sc.focus) && /index of selected tab of w\) is not/.test(sc.focus));
     const twQwen = await srv.post('/api/open/terminal', { path: repoA, kind: 'qwen', dryRun: true });
     const qCreate = twQwen.body.scripts.create;
     check('create qwen: маркер web-qwen:: (отдельный от shell) + exec qwen-команды (тут bash-подмена)', /web-qwen::[0-9a-f]{10}/.test(qCreate) && !/web-tree::/.test(qCreate) && /exec bash/.test(qCreate));

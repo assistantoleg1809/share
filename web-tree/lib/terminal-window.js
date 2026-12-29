@@ -57,13 +57,19 @@ function listScript() {
   ].join('\n');
 }
 
-/** Поднять окно и выбрать таб. wid/tidx — только целые числа (санитизация на call-site). */
+/** Поднять окно и выбрать таб. wid/tidx — только целые числа (санитизация на call-site).
+ *  Выбор УЖЕ выбранного таба Terminal.app бросает -10006 («tab 1 на tab 1») —
+ *  гарды на оба действия, ошибки не должны ронять «переключение» на живое окно. */
 function focusScript(wid, tidx) {
   return [
     'tell application "Terminal"',
     `  set w to window id ${wid}`,
-    `  set selected tab of w to tab ${tidx}`,
-    '  set index of w to 1',
+    '  try',
+    `    if (index of selected tab of w) is not ${tidx} then set selected tab of w to tab ${tidx}`,
+    '  end try',
+    '  try',
+    '    set index of w to 1',
+    '  end try',
     '  activate',
     'end tell',
   ].join('\n');
