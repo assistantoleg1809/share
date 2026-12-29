@@ -232,11 +232,12 @@ async function main() {
       }, [r0]);
       console.log('TRACE реплей:', JSON.stringify(rState, null, 2));
       const rArrows = await page2.evaluate(([n0]) => window.__sent.filter((s) => !s.startsWith('{')).slice(n0).join(''), [r0.n]);
-      // реальный qwen включает ?1002h+?1006h → колесо уходит SGR-событиями мыши
-      // (кнопки 64/65); bash-подмена без tracking получает стрелки
+      // политика 1.6.1: kind=qwen получает СТРЕЛКИ даже при mouse-tracking
+      // (реальный qwen включает ?1002h+?1006h, но его wheel-события игнорирует —
+      // проверенный канал стрелок; SGR-мышь осталась alt-screen приложениям)
       const rMouse = (rArrows.match(/\x1b\[<6[45];\d+;[Mm]/g) || []).length;
       const rA = (rArrows.match(/\x1b\[A/g) || []).length + (rArrows.match(/\x1b\[B/g) || []).length;
-      check('реплей: колесо уходит в qwen (SGR-мышь или стрелки)', rMouse + rA >= 3, `SGR-пар=${rMouse} стрелок=${rA}`);
+      check('реплей: колесо над живым capture qwen уходит СТРЕЛКАМИ (не SGR)', rA >= 3 && rMouse === 0, `стрелок=${rA} SGR-пар=${rMouse} (должно быть 0)`);
       await page2.close();
     } else {
       console.log('  (реплей пропущен: нет .qwen/tmp/qwen-capture.txt)');

@@ -228,9 +228,16 @@
         const dm = e.deltaMode;
         const dpx = e.deltaY * (dm === 1 ? lineH : dm === 2 ? lineH * 30 : 1);
         conn.wheelAccPx = (conn.wheelAccPx || 0) + dpx;
+        // Живой фидбек Олега: его qwen (0.24.6) включает tracking (?1002+?1006),
+        // но игнорирует SGR wheel-события — канал мёртв; стрелки же работают
+        // (клавиатура скроллит). Поэтому для qwen-сессий колесо конвертируется
+        // в стрелки ВСЕГДА, SGR-мышь оставляем только alt-screen (less/vim сами
+        // её включают и умеют). Если будущий qwen начнёт понимать wheel-события,
+        // это место вернётся к модели.tracking.
+        const forceArrows = conn.kind === 'qwen';
         const r = global.TermModel.wheelToBytes(conn.wheelAccPx, lineH, {
-          sgrMouse: conn.model.sgrMouse,
-          mouseTracking: conn.model.mouseTracking, // без него SGR-ветка в wheelToBytes мертва
+          sgrMouse: forceArrows ? false : conn.model.sgrMouse,
+          mouseTracking: forceArrows ? 0 : conn.model.mouseTracking,
         });
         conn.wheelAccPx = r.rest;
         if (r.bytes) conn.ws.send(r.bytes);

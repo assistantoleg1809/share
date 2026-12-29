@@ -683,7 +683,7 @@ async function main() {
     const termSrc = fs.readFileSync(path.join(ROOT, 'public', 'term.js'), 'utf8');
     check('term.js: wheel-гейт пишет view.stick (не теневой this.stick)', /const view = this\.view;/.test(termSrc) && !/this\.stick = false/.test(termSrc), 'this.stick=false не осталось');
     check('term.js: колесо над qwen/altScreen ВСЕГДА в приложение (boundary-ступени нет)', /appOwns/.test(termSrc) && /view\.stick = true; \/\/ панель зеркалит/.test(termSrc) && !/atTop/.test(termSrc));
-    check('term.js: SGR-мышь жива (mouseTracking в wheelToBytes-opts)', /mouseTracking: conn\.model\.mouseTracking/.test(termSrc));
+    check('term.js: qwen получает стрелки даже при mouse-tracking (SGR-мышь только alt-screen)', /forceArrows = conn\.kind === 'qwen'/.test(termSrc) && /sgrMouse: forceArrows \? false : conn\.model\.sgrMouse/.test(termSrc));
 
     /* 3. дерево */
     section('3. /api/tree на двух tmp-репо');
