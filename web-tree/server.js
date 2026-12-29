@@ -284,7 +284,9 @@ async function handleApi(req, res, url) {
       });
     }
     if (req.method === 'GET' && p === '/api/tree') {
-      return json(res, 200, { ok: true, tree: await getTree() });
+      // version в дереве: клиент следит за рассинхроном в своём 4-секундном
+      // поллинге, отдельный запрос /api/state не нужен (follow-up #7)
+      return json(res, 200, { ok: true, version: VERSION, tree: await getTree() });
     }
     if (req.method === 'GET' && p === '/api/branches') {
       const proj = projectByName(url.searchParams.get('project') || '');

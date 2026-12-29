@@ -197,30 +197,49 @@
       } else {
         global.addEventListener('resize', () => this._onPanelResize());
       }
-      // колесо/трекпад. Приоритеты: Shift = нативный скролл панели; Ctrl = браузеру;
-      // qwen-ТUI без переполнения (alternate scroll) = форвард стрелок в приложение
+      // колесо/трекпад — гейт-лестница (консультация follow-up #7, канон xterm.js
+      // PR #6449 + iTerm2 alternate scroll): Shift/Ctrl = браузеру; есть скроллбэк
+      // и колесо не у границы = нативный скролл панели; у границы (или ТUI вписан)
+      // = стрелки в приложение, но ТОЛЬКО когда оно владеет вертикалью (qwen или
+      // alt-screen 1049) — стрелки в обычный bash портят промпт (вверх = история).
+      // ВАЖНО: флаг автоскролла живёт на view (его читает _renderNow) — запись
+      // this.stick создавала теневое свойство на TermUI, stick не снимался,
+      // и колесо «не работало» (панель снапилась вниз каждым кадром).
+      const view = this.view;
       this.body.addEventListener('wheel', (e) => {
+        if (e.shiftKey || e.ctrlKey) {
+          if (e.deltaY < 0) view.stick = false;
+          return;
+        }
         const conn = this.activeConn();
-        if (e.shiftKey || e.ctrlKey || !conn || !conn.alive || conn.kind !== 'qwen') {
-          if (e.deltaY < 0) this.stick = false;
-          else if (this.body.scrollTop + this.body.clientHeight >= this.body.scrollHeight - 60) this.stick = true;
+        const b = view.body;
+        const native = b.scrollHeight > b.clientHeight + 4;
+        const atTop = b.scrollTop <= 0;
+        const atBottom = b.scrollTop + b.clientHeight >= b.scrollHeight - 4;
+        const down = e.deltaY > 0;
+        if (native && !((down && atBottom) || (!down && atTop))) {
+          // ступень «б»: читаем скроллбэк панели колесом
+          if (e.deltaY < 0) view.stick = false;
+          else if (atBottom) view.stick = true;
           return;
         }
-        const b = this.view.body;
-        const hasOverflow = b.scrollHeight > b.clientHeight + 4;
-        if (hasOverflow) {
-          // скроллбэк есть: читаем его колесом (autscroll-линия сверху гасится)
-          if (e.deltaY < 0) this.stick = false;
+        const appOwns = !!(conn && (conn.kind === 'qwen' || (conn.model && conn.model.altScreen)));
+        if (!conn || !conn.alive || !appOwns) {
+          if (e.deltaY < 0) view.stick = false;
+          else if (atBottom) view.stick = true;
           return;
         }
-        // ТUI вписан в панель — приложение владеет вертикалью: колесо = стрелки
+        // ступени «а»/«в»: приложение владеет вертикалью — колесо = стрелки/мышь
         e.preventDefault(); // passive:false — иначе Chrome тихо не применит
         if (!conn.ws || conn.ws.readyState !== WebSocket.OPEN) return;
-        const lineH = this.view.lineH || 18;
+        const lineH = view.lineH || 18;
         const dm = e.deltaMode;
         const dpx = e.deltaY * (dm === 1 ? lineH : dm === 2 ? lineH * 30 : 1);
         conn.wheelAccPx = (conn.wheelAccPx || 0) + dpx;
-        const r = global.TermModel.wheelToBytes(conn.wheelAccPx, lineH, { sgrMouse: conn.model.sgrMouse });
+        const r = global.TermModel.wheelToBytes(conn.wheelAccPx, lineH, {
+          sgrMouse: conn.model.sgrMouse,
+          mouseTracking: conn.model.mouseTracking, // без него SGR-ветка в wheelToBytes мертва
+        });
         conn.wheelAccPx = r.rest;
         if (r.bytes) conn.ws.send(r.bytes);
       }, { passive: false });
@@ -509,8 +528,10 @@
           // плодит второй WebSocket, «⟳» перестаёт перезапускать (ревью цикл №1)
           conn.sessionless = false;
           if (conn.alive) { conn.dead = false; conn.deadReason = null; }
-          // эталонные cols сессии (PTY) — для баннера «размер панели изменился»
+          // эталонные cols/rows сессии (PTY) — для баннера «размер панели изменился»
+          // и границы экрана в TermModel (ED2/ED3)
           if (o.cols) conn.size0 = { cols: o.cols };
+          if (o.rows && conn.model) conn.model.screenRows = o.rows;
           // kind берём из hello: пассивное подключение могло попасть в сессию другого типа
           conn.kind = o.kind === 'qwen' ? 'qwen' : 'shell';
           if (isActive) {
@@ -531,6 +552,7 @@
           // kind приходит и в status: сервер мог рестартовать сессию другим типом (op start)
           if (o.kind) conn.kind = o.kind === 'qwen' ? 'qwen' : 'shell';
           if (o.cols) conn.size0 = { cols: o.cols };
+          if (o.rows && conn.model) conn.model.screenRows = o.rows;
           if (!o.alive) { conn.dead = true; conn.deadReason = o.reason || null; }
           if (o.sessionless) conn.sessionless = true;
           else { conn.sessionless = false; if (conn.alive) { conn.dead = false; conn.deadReason = null; } }

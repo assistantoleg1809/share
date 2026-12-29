@@ -359,6 +359,42 @@ function unitModel() {
     check('ED2+CUP очистка экрана', m.lines[0].text === 'hi' && m.row === 0);
   }
   {
+    // порядок qwen/ink «2J 3J H» с курсора на НИЖНЕЙ строке, высота экрана
+    // неизвестна (fallback): модель обязана схлопнуться без пустого хвоста —
+    // иначе ложный overflow и скролл в пустоту
+    const m = new TermModel();
+    m.write('строка1\r\nстрока2\r\nстрока3'); // курсор на строке 2 (нижней)
+    m.write('\x1b[2J\x1b[3J\x1b[H');
+    check('ED2+ED3 без screenRows: схлопывание без пустого хвоста', m.lines.length === 1 && m.row === 0 && m.lines[0].text === '', `lines=${m.lines.length} row=${m.row}`);
+    m.write('TUI-строка');
+    check('ED2+ED3: перерисовка растит модель заново', m.lines.length === 1 && m.lines[0].text === 'TUI-строка', JSON.stringify(m.lines[0].text));
+  }
+  {
+    // семантика xterm при известной высоте экрана: 2J гасит экран, скроллбэк жив;
+    // 3J стирает скроллбэк выше экрана; после «2J 3J H» массив = ровно screenRows
+    const m = new TermModel();
+    m.screenRows = 3;
+    for (let i = 1; i <= 10; i++) m.write('hist-' + i + '\r\n');
+    m.write('экран1');
+    check('подготовка: массив = скроллбэк+экран', m.lines.length === 11, `lines=${m.lines.length}`);
+    m.write('\x1b[2J'); // только экран гасится, скроллбэк (hist-*) жив
+    check('ED2 с screenRows: экран пуст, скроллбэк цел', m.lines.length === 11 && m.lines[9].text === '' && m.lines[0].text === 'hist-1', `lines=${m.lines.length} l9=${JSON.stringify(m.lines[9].text)}`);
+    m.write('\x1b[3J'); // скроллбэк стёрт: осталось ровно screenRows строк
+    check('ED3 с screenRows: скроллбэк стёрт, массив = screenRows', m.lines.length === 3, `lines=${m.lines.length}`);
+    m.write('\x1b[H\x1b[HTUI');
+    check('ED2+ED3+H: курсор в доме, перерисовка сверху', m.row === 0 && m.lines[0].text === 'TUI', `row=${m.row} l0=${JSON.stringify(m.lines[0].text)}`);
+  }
+  {
+    // alt-screen: 1049 h/l — геттер altScreen для wheel-гейта
+    const m = new TermModel();
+    m.write('до');
+    check('altScreen=false вне 1049', m.altScreen === false);
+    m.write('\x1b[?1049h');
+    check('altScreen=true после ?1049h', m.altScreen === true);
+    m.write('\x1b[?1049l');
+    check('altScreen=false после ?1049l', m.altScreen === false);
+  }
+  {
     const m = new TermModel();
     m.write('до vim');
     m.write('\x1b[?1049h');       // вход в alt screen
@@ -637,6 +673,16 @@ async function main() {
     const appJsSrc = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
     const cv = /CLIENT_VERSION = '([^']+)'/.exec(appJsSrc);
     check('CLIENT_VERSION синхронна с package.json', cv && cv[1] === require('./package.json').version, cv && cv[1]);
+    // самолечение рассинхрона: версия в /api/tree + _handleServerVersion (auto-reload с loop-guard)
+    check('app.js: watch версии в pollNow (_handleServerVersion)', /_handleServerVersion\(body\.version\)/.test(appJsSrc) && /sessionStorage/.test(appJsSrc) && /location\.replace/.test(appJsSrc));
+    check('app.js: reload не чаще раза в 60 с (loop-guard)', /60000/.test(appJsSrc));
+    const treeSrc = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+    check('server.js: /api/tree отдаёт version', /ok: true, version: VERSION, tree:/.test(treeSrc));
+    // wheel-фикс: флаг автоскролла пишется в view (его читает _renderNow), не в TermUI
+    // (this.stick = true в term.js допустим только в конструкторе TermView)
+    const termSrc = fs.readFileSync(path.join(ROOT, 'public', 'term.js'), 'utf8');
+    check('term.js: wheel-гейт пишет view.stick (не теневой this.stick)', /const view = this\.view;/.test(termSrc) && !/this\.stick = false/.test(termSrc), 'this.stick=false не осталось');
+    check('term.js: гейт-лестница — стрелки только при appOwns (qwen или alt-screen)', /model\.altScreen/.test(termSrc) && /mouseTracking: conn\.model\.mouseTracking/.test(termSrc));
 
     /* 3. дерево */
     section('3. /api/tree на двух tmp-репо');

@@ -143,6 +143,68 @@ async function main() {
     await page.locator('#term-restart').click();
     const alive2 = await page.locator('#term-status', { hasText: 'сессия жива' }).waitFor({ timeout: 10000 }).then(() => true).catch(() => false);
     check('«⟳» перезапускает активную сессию', alive2);
+
+    /* раскладка: сплиттеры + persist */
+    // ширина дерева: drag сплиттера вправо
+    const w0 = await page.evaluate(() => document.getElementById('tree').getBoundingClientRect().width);
+    const sp1 = await page.locator('#split-tree').boundingBox();
+    await page.mouse.move(sp1.x + sp1.width / 2, sp1.y + sp1.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(sp1.x + sp1.width / 2 + 120, sp1.y + 5, { steps: 5 });
+    await page.mouse.up();
+    const w1 = await page.evaluate(() => document.getElementById('tree').getBoundingClientRect().width);
+    check('drag сплиттера меняет ширину дерева', w1 > w0 + 80, `${Math.round(w0)} → ${Math.round(w1)}`);
+    const layoutSaved = await page.evaluate(() => !!localStorage.getItem('webtree.layout.v1'));
+    check('раскладка сохранена в localStorage', layoutSaved);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('#tree .project-row').first().waitFor({ timeout: 10000 });
+    // раскрытые проекты восстанавливаются из persist; на свежем хранилище — кликаем
+    if ((await page.locator('#tree .worktree').count()) === 0) {
+      await page.locator('#tree .project-row').nth(0).click();
+      await page.locator('#tree .project-row').nth(1).click();
+    }
+    await page.locator('#tree .worktree').first().waitFor({ timeout: 10000 });
+    check('после reload раскрытые проекты восстановлены', (await page.locator('#tree .worktree').count()) >= 6);
+    const w2 = await page.evaluate(() => document.getElementById('tree').getBoundingClientRect().width);
+    check('после reload ширина дерева восстановлена', Math.abs(w2 - w1) < 4, `${Math.round(w1)} → ${Math.round(w2)}`);
+
+    // после reload панель скрыта (README п.3) — переоткрываем: re-attach к живой qwen-сессии
+    await page.locator('.project').nth(0).locator('.worktree').nth(0).click();
+    await page.locator('#details button', { hasText: 'Qwen-сессия' }).click();
+    await page.locator('#term-status', { hasText: 'сессия жива' }).waitFor({ timeout: 10000 });
+
+    const h0 = await page.evaluate(() => document.getElementById('term-panel').getBoundingClientRect().height);
+    const sp2 = await page.locator('#split-term').boundingBox();
+    await page.mouse.move(sp2.x + 8, sp2.y + sp2.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(sp2.x + 8, sp2.y - 120, { steps: 5 });
+    await page.mouse.up();
+    const h1 = await page.evaluate(() => document.getElementById('term-panel').getBoundingClientRect().height);
+    check('drag края меняет высоту терминала', h1 > h0 + 50, `${Math.round(h0)} → ${Math.round(h1)}`);
+
+    // side-режим: терминал — правая колонка; сохранение и восстановление
+    await page.locator('#term-side').click();
+    const sideNow = await page.evaluate(() => {
+      const p = document.getElementById('term-panel').getBoundingClientRect();
+      const m = document.querySelector('.layout').getBoundingClientRect();
+      return {
+        cls: document.getElementById('workarea').classList.contains('side'),
+        right: p.left >= m.right - 10,
+        w: Math.round(p.width),
+      };
+    });
+    check('терминал уехал в правую колонку', sideNow.cls && sideNow.right, JSON.stringify(sideNow));
+    const sideSaved = await page.evaluate(() => {
+      const j = JSON.parse(localStorage.getItem('webtree.layout.v1') || '{}');
+      return j.side === true;
+    });
+    check('side сохранён в localStorage', sideSaved);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const sideAfter = await page.evaluate(() => document.getElementById('workarea').classList.contains('side'));
+    check('после reload side сохранён', sideAfter);
+    // вернуть снизу для чистоты следующих прогонов (кнопка скрыта — через evaluate недоступна,
+    // поэтому просто сбрасываем раскладку хранилища и класс)
+    await page.evaluate(() => { localStorage.removeItem('webtree.layout.v1'); document.getElementById('workarea').classList.remove('side'); });
   } catch (e) {
     failed++;
     failures.push('исключение пробы: ' + e.message);

@@ -8,7 +8,8 @@
 
   const POLL_MS = 4000;
   const BASE_FONT = 14;
-  const CLIENT_VERSION = '1.4.0'; // синхронно с package.json; selfcheck сверяет с сервером
+  const CLIENT_VERSION = '1.5.0'; // синхронно с package.json; selfcheck сверяет с сервером
+  const RELOAD_KEY = 'webtree.autoreload'; // loop-guard автообновления вкладки
 
   async function api(path, opts) {
     const res = await fetch(path, opts);
@@ -157,6 +158,7 @@
     selected: null, // {project, path}
     _timer: null,
     _lastUpdated: null,
+    _versionMismatch: null,
 
     async init() {
       global.TermUI.init();
@@ -171,6 +173,34 @@
       setInterval(() => this._tickUpdated(), 1000);
     },
 
+    /**
+     * Самолечение рассинхрона: версия приходит в /api/tree (тот же 4-с polling).
+     * Сервер перезапустили с новым кодом → вкладка обновляется сама; при живых
+     * терминальных коннах reload убил бы их WebSocket'ы — показываем баннер.
+     * Loop-guard 60 с: если авто-reload уже был и не помог (кэш), дальше баннер.
+     */
+    _handleServerVersion(serverVersion) {
+      if (!serverVersion) return;
+      if (serverVersion === CLIENT_VERSION) { this._versionMismatch = null; return; }
+      this._versionMismatch = `страница устарела (клиент ${CLIENT_VERSION}, сервер ${serverVersion})`;
+      let last = 0;
+      try { last = parseInt(sessionStorage.getItem(RELOAD_KEY) || '0', 10) || 0; } catch (e) { /* приватный режим */ }
+      const guarded = Date.now() - last < 60000;
+      let liveConn = false;
+      if (global.TermUI && global.TermUI.conns) {
+        for (const c of global.TermUI.conns.values()) {
+          if (c.ws && c.ws.readyState === WebSocket.OPEN && c.alive) { liveConn = true; break; }
+        }
+      }
+      if (!guarded && (document.hidden || !liveConn)) {
+        try { sessionStorage.setItem(RELOAD_KEY, String(Date.now())); } catch (e) { /* ignore */ }
+        // ?v= — bust закэшированного index.html поверх no-store (follow-up #7)
+        location.replace(location.pathname + '?v=' + encodeURIComponent(serverVersion));
+        return;
+      }
+      this.globalError(this._versionMismatch + ' — обнови вкладку (Cmd+R)');
+    },
+
     async loadState() {
       const { body } = await api('/api/state');
       this.state = body;
@@ -178,9 +208,11 @@
         this.globalError('не удалось получить /api/state — сервер жив?');
         return;
       }
-      // рассинхрон «страница из кэша Safari / сервер после апдейта» — виден сразу
+      // рассинхрон «страница из кэша Safari / сервер после апдейта» — виден сразу;
+      // дальше разрулит _handleServerVersion в поллинге (auto-reload или баннер)
       if (body.version !== CLIENT_VERSION) {
-        this.globalError('страница устарела (клиент ' + CLIENT_VERSION + ', сервер ' + body.version + ') — жёстко обнови: Cmd+Shift+R');
+        this._versionMismatch = `страница устарела (клиент ${CLIENT_VERSION}, сервер ${body.version})`;
+        this.globalError(this._versionMismatch + ' — обнови вкладку (Cmd+R)');
       }
       const cfg = body.config || {};
       const parts = [`v${body.version}`, `конфиг: ${cfg.path || 'нет'} (${cfg.source || '—'})`];
@@ -202,11 +234,12 @@
       try {
         const { body } = await api('/api/tree');
         if (!body || !body.ok) throw new Error((body && body.error) || 'нет ok в ответе');
+        this._handleServerVersion(body.version);
         this.tree = body.tree;
         this._lastUpdated = Date.now();
         conn.textContent = 'сервер: на связи';
         conn.dataset.kind = 'ok';
-        this.globalError('');
+        this.globalError(this._versionMismatch ? this._versionMismatch + ' — обнови вкладку (Cmd+R)' : '');
         this.renderTree();
         this.renderDetails();
       } catch (e) {

@@ -77,8 +77,12 @@
       this.mouseTracking = 0;
       this.sgrMouse = false;
       this.altScroll = false;
+      this.screenRows = 0;       // высота экрана приложения (PTY rows из hello/status)
       this.version = 0;          // инкремент на мутациях — для рендера
     }
+
+    /** Приложение сейчас в alternate screen (1049/47/1047) — колесо = его вертикаль. */
+    get altScreen() { return this.savedScreen != null; }
 
     reset() {
       this.lines = [new Line()];
@@ -234,10 +238,43 @@
         for (let r = 0; r < this.row; r++) { this.lines[r].text = ''; this.lines[r].spans = []; }
         this._el(1);
       } else {
+        // ED2/ED3 по семантике xterm: 2J гасит СОДЕРЖИМОЕ экрана (скроллбэк
+        // жив), 3J стирает скроллбэк выше экрана. Граница экрана = screenRows
+        // (PTY-rows из hello/status; для qwen — с множителем, это и есть его
+        // экран). Без известной высоты — фолбэк: полное схлопывание в дом
+        // (раньше здесь сохранялись строки до курсора: qwen шлёт «2J 3J H»
+        // с нижней строки, и такой хвост пустоты давал ложный overflow).
+        const sr = this.screenRows > 0 ? this.screenRows : null;
+        if (sr) {
+          const start = Math.max(0, this.lines.length - sr);
+          for (let r = start; r < this.lines.length; r++) {
+            const line = this.lines[r];
+            line.text = '';
+            line.spans = [];
+          }
+        } else {
+          this.lines = [new Line()];
+          this.row = 0;
+          this.col = 0;
+        }
+      }
+      this.version++;
+    }
+
+    _ed3() {
+      // 3J: стереть скроллбэк — всё выше последних screenRows строк
+      const sr = this.screenRows > 0 ? this.screenRows : null;
+      if (!sr) {
         this.lines = [new Line()];
-        this.lines.length = Math.max(this.row + 1, 1);
-        for (let r = 0; r <= this.row; r++) if (!this.lines[r]) this.lines[r] = new Line();
-        this._el(2);
+        this.row = 0;
+        this.col = 0;
+        this.version++;
+        return;
+      }
+      const cut = Math.max(0, this.lines.length - sr);
+      if (cut > 0) {
+        this.lines.splice(0, cut);
+        this.row = Math.max(0, this.row - cut);
       }
       this.version++;
     }
@@ -346,7 +383,7 @@
         case 'F': this.row = Math.max(0, this.row - p(0, 1)); this.col = 0; return;
         case 'G': case '`': this.col = Math.max(0, p(0, 1) - 1); return;
         case 'd': this.row = Math.max(0, p(0, 1) - 1); this._ensureRow(this.row); return;
-        case 'J': this._ed(p(0, 0)); return;
+        case 'J': if (p(0, 0) === 3) this._ed3(); else this._ed(p(0, 0)); return;
         case 'K': this._el(p(0, 0)); return;
         case 'L': this._il(p(0, 1)); return;
         case 'M': this._dl(p(0, 1)); return;
@@ -537,6 +574,9 @@
   }
 
   global.TermModel = TermModel;
+  // wheelToBytes нужен и в браузере (term.js зовёт global.TermModel.wheelToBytes):
+  // без статики форвард стрелок падал TypeError'ом — путь не работал никогда
+  TermModel.wheelToBytes = wheelToBytes;
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { TermModel, matchEscape, PALETTE, sgrStyle, wheelToBytes };
   }
