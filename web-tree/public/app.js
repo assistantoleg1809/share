@@ -8,7 +8,7 @@
 
   const POLL_MS = 4000;
   const BASE_FONT = 14;
-  const CLIENT_VERSION = '1.13.1'; // синхронно с package.json; selfcheck сверяет с сервером
+  const CLIENT_VERSION = '1.14.0'; // синхронно с package.json; selfcheck сверяет с сервером
   const RELOAD_KEY = 'webtree.autoreload'; // loop-guard автообновления вкладки
 
   async function api(path, opts) {
@@ -382,9 +382,11 @@
     _shipkitBadge(sk) {
       if (!sk || !sk.runs || !sk.runs.length) return null;
       let cls, text;
-      if (sk.hasFailure) { cls = 'red'; text = '🚢 FAILURE'; }
-      else if (sk.totalWaiting > 0) { cls = 'orange'; text = '🚢 ждёт ' + sk.totalWaiting; }
-      else if (sk.runs.length === 1 && sk.runs[0].slotsOpen === 0) { cls = 'green'; text = '🚢 ок'; }
+      // 1.14: контурные бейджи без «🚢»; счётчик — только при 2+ ожидающих (толком в тултипе)
+      if (sk.hasFailure) { cls = 'red'; text = '✖ FAILURE'; }
+      else if (sk.totalWaiting > 1) { cls = 'orange'; text = '⏳ ждёт тебя ×' + sk.totalWaiting; }
+      else if (sk.totalWaiting > 0) { cls = 'orange'; text = '⏳ ждёт тебя'; }
+      else if (sk.runs.length === 1 && sk.runs[0].slotsOpen === 0) { cls = 'green'; text = '✓ ок'; }
       else return null; // прогоны в работе или несколько закрытых — дерево молчит (детали в панели)
       const b = el('span', 'b ' + cls, text);
       b.title = 'ship-kit:\n' + sk.runs.map((r) =>
@@ -453,19 +455,22 @@
       const head = el('div', 'details-head');
       const h = el('h2');
       h.appendChild(el('span', 'chip' + (w.isMain ? ' main' : ''), w.branch || 'detached'));
-      h.appendChild(el('span', 'muted', w.isMain ? ' основной чекаут' : ' ворктри'));
+      h.appendChild(el('span', 'head-role', w.isMain ? ' основной чекаут' : ' ворктри'));
       if (w.detached) h.appendChild(el('span', 'muted mono', ' @' + (w.head || '')));
       head.appendChild(h);
       const pathRow = el('div', 'path-row');
       const copyPath = () => {
         try { navigator.clipboard.writeText(w.path); this.toast('путь скопирован', 'ok'); } catch (e) { /* ignore */ }
       };
+      const pathGlyph = el('span', 'path-glyph', '📁');
+      pathGlyph.title = 'каталог ворктри';
       const pathEl = el('div', 'path mono', w.path);
       pathEl.title = w.path + ' — клик копирует';
       pathEl.addEventListener('click', copyPath);
       const copyBtn = el('button', 'btn sm', '⧉');
       copyBtn.title = 'скопировать путь';
       copyBtn.addEventListener('click', copyPath);
+      pathRow.appendChild(pathGlyph);
       pathRow.appendChild(pathEl);
       pathRow.appendChild(copyBtn);
       head.appendChild(pathRow);
@@ -834,19 +839,28 @@
       const body = el('div', 'run-body');
       if (run.intro) body.appendChild(el('div', 'shipkit-intro', run.intro)); // что за прогон — человеческим языком
 
-      // полоса слотов: T1 → T2 → T3… (✓ выполнен / ⏳ ждёт тебя — с оранжевой
-      // рамкой-свечением / ○ открыт); слоты закрываются по очереди — стрелки честны
+      // стад-карточки слотов (1.14, аналог S1→S2→S3 мокапа): имя + статус + подпись
+      // «чего ждёт» на виду; слоты закрываются по очереди — стрелки честны
       if (run.slots && run.slots.length) {
         const strip = el('div', 'slot-strip');
         run.slots.forEach((s, i) => {
           if (i) strip.appendChild(el('span', 'slot-arrow', '→'));
-          const chip = el('span', 'slot-chip ' + (s.status === 'выполнен' ? 'done' : s.status === 'ждёт человека' ? 'wait' : 'open'));
-          chip.appendChild(el('span', 'mono', s.slot));
-          chip.appendChild(el('span', 'slot-glyph', s.status === 'выполнен' ? '✓' : s.status === 'ждёт человека' ? '⏳' : '○'));
-          chip.title = `слот ${s.slot}: ${s.status}` +
+          const done = s.status === 'выполнен';
+          const wait = s.status === 'ждёт человека';
+          const card = el('div', 'slot-card ' + (done ? 'done' : wait ? 'wait' : 'open'));
+          card.appendChild(el('div', 'slot-name mono', s.slot));
+          card.appendChild(el('span', 'b ' + (done ? 'green' : wait ? 'orange' : 'gray'),
+            done ? '✓ выполнен' : wait ? '⏳ ждёт тебя' : '○ открыт'));
+          const sub = done
+            ? (s.att && s.att !== '—' && s.att !== '1' ? 'попытка ' + s.att : '')
+            : wait
+              ? (s.wait && s.wait !== '—' ? s.wait : '?') + (s.att && s.att !== '—' && s.att !== '1' ? ' · попытка ' + s.att : '')
+              : 'в работе или не начат';
+          if (sub) card.appendChild(el('div', 'slot-sub', sub));
+          card.title = `слот ${s.slot}: ${s.status}` +
             (s.att && s.att !== '—' ? ` · попытка ${s.att}` : '') +
             (s.wait && s.wait !== '—' ? ` · чего ждёт: ${s.wait}` : '');
-          strip.appendChild(chip);
+          strip.appendChild(card);
         });
         body.appendChild(strip);
       }
