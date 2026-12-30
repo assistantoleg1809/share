@@ -8,7 +8,7 @@
 
   const POLL_MS = 4000;
   const BASE_FONT = 14;
-  const CLIENT_VERSION = '1.11.0'; // синхронно с package.json; selfcheck сверяет с сервером
+  const CLIENT_VERSION = '1.12.0'; // синхронно с package.json; selfcheck сверяет с сервером
   const RELOAD_KEY = 'webtree.autoreload'; // loop-guard автообновления вкладки
 
   async function api(path, opts) {
@@ -479,11 +479,21 @@
       const qs = projState && projState.qwen;
       if (qs) {
         const bits = [];
+        if (qs.model) bits.push(`модель ${qs.model}`);
+        if (qs.approvalMode) bits.push(`режим ${qs.approvalMode}`);
         if (qs.prompt || qs.promptFile) bits.push('промпт');
+        if (qs.systemPrompt || qs.appendSystemPrompt) bits.push('system-промпт');
+        if (qs.includeDirectories) bits.push(`каталоги ${qs.includeDirectories}`);
         if (qs.skillsDirectories || qs.skillsEnabled || qs.skillsDisabled) bits.push(`скиллы (${qs.skillsDirectories} кат.${qs.skillsEnabled ? `, вкл: ${qs.skillsEnabled}` : ''}${qs.skillsDisabled ? `, выкл: ${qs.skillsDisabled}` : ''})`);
         if (qs.mcpServers || qs.mcpConfigFile) bits.push(`MCP ${qs.mcpServers || ''}${qs.mcpConfigFile ? '(файл)' : ''}`.trim());
         if (qs.allowedMcpServers) bits.push(`только MCP: ${qs.allowedMcpServers}`);
         if (qs.extensions) bits.push(`расширения ${qs.extensions}`);
+        if (qs.allowedTools || qs.excludeTools) bits.push(`инструменты (+${qs.allowedTools || 0}/−${qs.excludeTools || 0})`);
+        if (qs.maxSessionTurns != null || qs.maxWallTime || qs.maxToolCalls != null || qs.maxSubagentDepth != null) bits.push('лимиты');
+        if (qs.sandbox) bits.push('sandbox');
+        if (qs.envCount) bits.push(`env ${qs.envCount}`);
+        if (qs.settingsKeys) bits.push(`settings ${qs.settingsKeys}`);
+        if (qs.argsCount) bits.push(`args ${qs.argsCount}`);
         if (bits.length) qwenBtn.title += `. Профиль проекта: ${bits.join(' · ')} — применяется к новым сессиям автоматически`;
       }
       qwenBtn.addEventListener('click', () => this.openNativeQwen(w.path));

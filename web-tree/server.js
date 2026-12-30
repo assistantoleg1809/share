@@ -107,6 +107,21 @@ function qwenSummary(q) {
     hasProfile: true,
     prompt: !!q.prompt,
     promptFile: !!q.promptFile,
+    model: q.model || null,
+    approvalMode: q.approvalMode || null,
+    includeDirectories: (q.includeDirectories || []).length,
+    systemPrompt: !!(q.systemPrompt || q.systemPromptFile),
+    appendSystemPrompt: !!(q.appendSystemPrompt || q.appendSystemPromptFile),
+    outputStyle: q.outputStyle || null,
+    fallbackModels: (q.fallbackModels || []).length,
+    allowedTools: (q.allowedTools || []).length,
+    excludeTools: (q.excludeTools || []).length,
+    disabledSlashCommands: (q.disabledSlashCommands || []).length,
+    maxSessionTurns: q.maxSessionTurns != null ? q.maxSessionTurns : null,
+    maxWallTime: q.maxWallTime || null,
+    maxToolCalls: q.maxToolCalls != null ? q.maxToolCalls : null,
+    maxSubagentDepth: q.maxSubagentDepth != null ? q.maxSubagentDepth : null,
+    sandbox: !!q.sandbox,
     skillsDirectories: q.skills && q.skills.directories ? q.skills.directories.length : 0,
     skillsEnabled: q.skills && q.skills.enabled ? q.skills.enabled.length : 0,
     skillsDisabled: q.skills && q.skills.disabled ? q.skills.disabled.length : 0,
@@ -114,6 +129,9 @@ function qwenSummary(q) {
     mcpConfigFile: !!q.mcpConfigFile,
     allowedMcpServers: (q.allowedMcpServers || []).length,
     extensions: (q.extensions || []).length,
+    envCount: q.env ? Object.keys(q.env).length : 0,
+    settingsKeys: q.settings ? Object.keys(q.settings).length : 0,
+    argsCount: (q.args || []).length,
     command: q.command || null,
   };
 }
@@ -430,9 +448,14 @@ server.listen(CFG.port, CFG.host, () => {
       const q = p.qwen;
       const parts = [];
       if (q.prompt || q.promptFile) parts.push('промпт');
+      if (q.model) parts.push(`модель ${q.model}`);
+      if (q.approvalMode) parts.push(q.approvalMode);
       if (q.skills) parts.push('скиллы');
       if (q.mcpServers || q.mcpConfigFile) parts.push('MCP');
       if ((q.extensions || []).length) parts.push(`расширений: ${q.extensions.length}`);
+      if (q.env && Object.keys(q.env).length) parts.push(`env: ${Object.keys(q.env).length}`);
+      if (q.settings && Object.keys(q.settings).length) parts.push(`settings: ${Object.keys(q.settings).length}`);
+      if ((q.args || []).length) parts.push(`args: ${q.args.length}`);
       return `«${p.name}» (${parts.join('+') || 'пусто'})`;
     }).join(', ') + ` · генерация: ${genDir()}`);
   }

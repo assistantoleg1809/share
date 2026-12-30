@@ -9,11 +9,19 @@
       "path": "~/projects/demo",
       "qwen": {
         "command": "qwen",
+        "model": "openai:glm-5.3-flash",
+        "approvalMode": "auto-edit",
         "prompt": "Ты работаешь в ворктри проекта demo. Сначала прочитай QWEN.md.",
+        "systemPromptFile": "~/prompts/demo-system.md",
+        "includeDirectories": ["~/projects/demo"],
         "skills": { "directories": ["~/qwen-skills/common"], "enabled": ["ship"], "disabled": ["tutor"] },
         "mcpServers": { "gitea": { "command": "node", "args": ["/Users/oleg/mcp/gitea.js"] } },
         "allowedMcpServers": ["gitea"],
-        "extensions": ["ship-kit"]
+        "extensions": ["ship-kit"],
+        "maxToolCalls": 300,
+        "env": { "DEMO": "1", "PROJECT_LANG": "ru" },
+        "settings": { "permissions": { "deny": ["Bash(git push *)"] } },
+        "args": ["--advisor", "off"]
       }
     }
   ],

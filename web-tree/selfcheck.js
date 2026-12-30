@@ -505,6 +505,24 @@ function unitConfig(tmp) {
           mcpServers: { demo: { command: 'echo' } },
           allowedMcpServers: ['demo'],
           extensions: ['e1', 'e2'],
+          model: 'openai:glm-5.3-flash',
+          approvalMode: 'auto-edit',
+          includeDirectories: ['~/share'],
+          systemPromptFile: '~/sys.md',
+          appendSystemPrompt: 'append-текст',
+          outputStyle: 'Concise',
+          fallbackModels: ['a', 'b', 'c', 'd'],
+          allowedTools: ['Bash(git:*)'],
+          excludeTools: ['web_fetch'],
+          disabledSlashCommands: ['arena'],
+          maxSessionTurns: 50,
+          maxWallTime: '45m',
+          maxToolCalls: 300,
+          maxSubagentDepth: 2,
+          sandbox: true,
+          env: { DEMO: '1', 'BAD KEY': 'x', NUM: 5 },
+          settings: { model: { name: 'x' }, skills: { enabled: ['zz'] } },
+          args: ['--advisor', 'off'],
         },
       },
       { name: 'files', path: '/tmp/y', qwen: { prompt: 'главный', promptFile: '~/p.md', mcpServers: { a: { command: 'b' } }, mcpConfigFile: '~/m.json' } },
@@ -516,6 +534,14 @@ function unitConfig(tmp) {
           skills: { dirs: [], enabled: [1, 'ok'] },
           mcpServers: { bad: 'строка', good: { command: 'x' } },
           extensions: ['ok', 5],
+          approvalMode: 'sudo',
+          model: 'два слова',
+          maxWallTime: 'сорок пять',
+          maxToolCalls: 'много',
+          sandbox: 'yes',
+          env: { '1BAD': 'x', GOOD: 'y' },
+          settings: 'не объект',
+          args: ['--ok', 'плохое слово'],
         },
       },
       { name: 'notaobj', path: '/tmp/w', qwen: 'строка вместо объекта' },
@@ -528,9 +554,16 @@ function unitConfig(tmp) {
   const pBroken = cfgP.projects.find((p) => p.name === 'broken');
   const pNot = cfgP.projects.find((p) => p.name === 'notaobj');
   check('профиль: полный разбирается целиком', pFull.qwen && pFull.qwen.command === 'qwen --yolo' && pFull.qwen.prompt === 'старт' && pFull.qwen.extensions.length === 2 && pFull.qwen.allowedMcpServers.length === 1 && pFull.qwen.skills.directories[0] === '~/sk' && pFull.qwen.mcpServers.demo.command === 'echo', JSON.stringify(pFull.qwen));
+  check('профиль 1.12: модель/режим/каталоги/промпты/лимиты/песочница', pFull.qwen.model === 'openai:glm-5.3-flash' && pFull.qwen.approvalMode === 'auto-edit' && pFull.qwen.includeDirectories[0] === '~/share' && pFull.qwen.systemPromptFile === '~/sys.md' && pFull.qwen.appendSystemPrompt === 'append-текст' && pFull.qwen.outputStyle === 'Concise' && pFull.qwen.maxSessionTurns === 50 && pFull.qwen.maxWallTime === '45m' && pFull.qwen.maxToolCalls === 300 && pFull.qwen.maxSubagentDepth === 2 && pFull.qwen.sandbox === true, JSON.stringify(pFull.qwen));
+  check('профиль 1.12: fallbackModels >3 → срез до 3 + warning; allowed/exclude/disabled-списки', pFull.qwen.fallbackModels.length === 3 && cfgP.warnings.some((w) => /fallbackModels/.test(w) && /максимум 3/.test(w)) && pFull.qwen.allowedTools.length === 1 && pFull.qwen.excludeTools.length === 1 && pFull.qwen.disabledSlashCommands.length === 1);
+  check('профиль 1.12: env — плохой ключ пропущен, число стало строкой', pFull.qwen.env.DEMO === '1' && pFull.qwen.env.NUM === '5' && !pFull.qwen.env['BAD KEY'] && cfgP.warnings.some((w) => /qwen\.env\.BAD KEY/.test(w)), JSON.stringify(pFull.qwen.env));
+  check('профиль 1.12: settings — поддерево сохранено, settings.skills удалён с warning', pFull.qwen.settings.model.name === 'x' && !pFull.qwen.settings.skills && cfgP.warnings.some((w) => /settings\.skills/.test(w)), JSON.stringify(pFull.qwen.settings));
+  check('профиль 1.12: args в алфавите — сохранён', pFull.qwen.args.join(' ') === '--advisor off', JSON.stringify(pFull.qwen.args));
   check('профиль: имена файлов уникальны, коллизия санитизации → хеш-суффикс обоим', /^full-[0-9a-f]{6}$/.test(pFull.qwenFile) && pFull.qwenFile !== cfgP.projects.find((p) => p.name === 'full?').qwenFile, `${pFull.qwenFile} vs ${cfgP.projects.find((p) => p.name === 'full?').qwenFile}`);
   check('профиль: prompt+promptFile → promptFile отброшен с warning; mcpServers+mcpConfigFile → файл отброшен', pFiles.qwen.prompt === 'главный' && !pFiles.qwen.promptFile && !pFiles.qwen.mcpConfigFile && !!pFiles.qwen.mcpServers && cfgP.warnings.filter((w) => /files/.test(w)).length === 2, JSON.stringify(cfgP.warnings.filter((w) => /files/.test(w))));
   check('профиль: битые поля → warnings, годные выжили', pBroken.qwen && pBroken.qwen.command === undefined && pBroken.qwen.prompt === undefined && pBroken.qwen.skills.enabled.join() === 'ok' && pBroken.qwen.mcpServers.good.command === 'x' && !pBroken.qwen.mcpServers.bad && pBroken.qwen.extensions.join() === 'ok', JSON.stringify(pBroken.qwen));
+  check('профиль 1.12: битые model/approvalMode/maxWallTime/maxToolCalls/sandbox/settings/args — ни один не попал', ['model', 'approvalMode', 'maxWallTime', 'maxToolCalls', 'sandbox', 'settings', 'args'].every((k) => pBroken.qwen[k] === undefined), JSON.stringify(pBroken.qwen));
+  check('профиль 1.12: warnings по каждой битой группе 1.12', cfgP.warnings.some((w) => /approvalMode/.test(w)) && cfgP.warnings.some((w) => /qwen\.model/.test(w)) && cfgP.warnings.some((w) => /maxWallTime/.test(w)) && cfgP.warnings.some((w) => /maxToolCalls/.test(w)) && cfgP.warnings.some((w) => /qwen\.sandbox/.test(w)) && cfgP.warnings.some((w) => /1BAD/.test(w)) && cfgP.warnings.some((w) => /qwen\.settings — не объект/.test(w)) && cfgP.warnings.some((w) => /qwen\.args/.test(w) && /весь args отброшен/.test(w)), JSON.stringify(cfgP.warnings.filter((w) => /broken/.test(w))));
   check('профиль: неизвестные ключи — предупреждения', ['unknownKey', 'qwen.skills.dirs'].every((k) => cfgP.warnings.some((w) => w.includes(k))), JSON.stringify(cfgP.warnings.filter((w) => /broken/.test(w))));
   check('профиль: qwen не объект → секция null + warning', pNot.qwen === null && cfgP.warnings.some((w) => /notaobj/.test(w) && /не объект/.test(w)));
 }
@@ -548,8 +581,32 @@ function unitQwenProfile(tmp) {
     allowedMcpServers: ['gitea'],
     extensions: ['ship', 'tools'],
     settingsFile: '/gen/demo.settings.json',
+    model: 'openai:glm-5.3-flash',
+    approvalMode: 'auto-edit',
+    sandbox: true,
+    systemPrompt: 'правила проекта',
+    appendSystemPrompt: 'дополнение',
+    outputStyle: 'Concise',
+    fallbackModels: ['fb1', 'fb2'],
+    includeDirectories: ['/r/main', '/data'],
+    allowedTools: ['Bash(git:*)'],
+    excludeTools: ['web_fetch'],
+    disabledSlashCommands: ['arena'],
+    maxSessionTurns: 50,
+    maxWallTime: '45m',
+    maxToolCalls: 300,
+    maxSubagentDepth: 2,
+    env: { DEMO: '1', LANG2: 'ru' },
+    args: ['--advisor', 'off'],
   });
-  check('лаунчер: shebang + exec последний оператор (хвост файла — последний аргумент, многострочный промпт внутри кавычек)', script.startsWith('#!/bin/bash') && /^exec 'qwen' '--yolo' /m.test(script) && script.trimEnd().endsWith("-e 'tools'"));
+  // exec-выражение многострочно (перенос внутри промпта) — берём всё от 'exec ' до конца файла
+  const execLine = script.substring(script.indexOf('\nexec ') + 1);
+  check('лаунчер: shebang + exec последний оператор (args пользователя последними)', script.startsWith('#!/bin/bash') && /^exec 'qwen' '--yolo' /m.test(script) && execLine.trimEnd().endsWith("'--advisor' 'off'"), JSON.stringify(execLine));
+  check('лаунчер 1.12: порядок argv фиксирован (модель→режим→-s→промпты→стиль→фолбэки→каталоги→инструменты→лимиты→1.11→args последними)', (() => {
+    const i = (w) => execLine.indexOf(w);
+    return i("-m 'openai:glm-5.3-flash'") > i("'--yolo'") && i("-m 'openai:glm-5.3-flash'") < i("--approval-mode 'auto-edit'") && i("--approval-mode 'auto-edit'") < i(' -s ') && i(' -s ') < i("--system-prompt 'правила проекта'") && i("--system-prompt 'правила проекта'") < i("--append-system-prompt 'дополнение'") && i("--append-system-prompt 'дополнение'") < i("--output-style 'Concise'") && i("--output-style 'Concise'") < i("--fallback-model 'fb1'") && i("--fallback-model 'fb2'") < i("--include-directories '/r/main'") && i("--include-directories '/data'") < i("--allowed-tools 'Bash(git:*)'") && i("--allowed-tools 'Bash(git:*)'") < i("--exclude-tools 'web_fetch'") && i("--exclude-tools 'web_fetch'") < i("--disabled-slash-commands 'arena'") && i("--disabled-slash-commands 'arena'") < i('--max-session-turns 50') && i('--max-session-turns 50') < i("--max-wall-time '45m'") && i("--max-wall-time '45m'") < i('--max-tool-calls 300') && i('--max-tool-calls 300') < i('--max-subagent-depth 2') && i('--max-subagent-depth 2') < i('-i ') && i('-i ') < i("--mcp-config '/gen/demo.mcp.json'") && i("--mcp-config '/gen/demo.mcp.json'") < i("--allowed-mcp-server-names 'gitea'") && i("--allowed-mcp-server-names 'gitea'") < i("-e 'ship'") && i("-e 'tools'") < i("'--advisor' 'off'");
+  })(), JSON.stringify(execLine));
+  check('лаунчер 1.12: env-строки export до exec', script.includes("export DEMO='1'") && script.includes("export LANG2='ru'") && script.indexOf('export DEMO') < script.indexOf('exec '));
   check('лаунчер: export QWEN_CODE_SYSTEM_SETTINGS_PATH', script.includes("export QWEN_CODE_SYSTEM_SETTINGS_PATH='/gen/demo.settings.json'"));
   check('лаунчер: промпт -i с shQuote (апостроф + перенос внутри кавычек)', script.includes("-i 'строка 1\nit'\\''s конец'"), JSON.stringify(script));
   check('лаунчер: --mcp-config, повторяемые -e и --allowed-mcp-server-names', script.includes("--mcp-config '/gen/demo.mcp.json'") && script.includes("-e 'ship' -e 'tools'") && script.includes("--allowed-mcp-server-names 'gitea'"));
@@ -576,6 +633,45 @@ function unitQwenProfile(tmp) {
   check('ensureLauncher: promptFile в -i; settings-файл с directories; сбой юзерских настроек не мешает', fs.readFileSync(withPf.launcherPath, 'utf8').includes("-i 'файловый промпт'") && !!withPf.settingsFile && (() => { const s = JSON.parse(fs.readFileSync(withPf.settingsFile, 'utf8')); return s.skills.directories.length === 1 && s.skills.directories[0] === path.resolve(path.join(tmp, 'sk')); })(), JSON.stringify(withPf));
   const withMcp = qp.ensureLauncher({ project: { name: 'p2', qwenFile: 'p2' }, profile: { mcpServers: { d: { command: 'echo' } } }, genDir: gen, baseWords: ['qwen'] });
   check('ensureLauncher: mcp.json пишется с mcpServers', withMcp.mcpFile === path.join(gen, 'p2.mcp.json') && JSON.parse(fs.readFileSync(withMcp.mcpFile, 'utf8')).mcpServers.d.command === 'echo');
+  fs.mkdirSync(path.join(tmp, 'есть-каталог'), { recursive: true });
+  fs.writeFileSync(path.join(tmp, 'sys.md'), 'системные правила из файла');
+  const v12 = qp.ensureLauncher({
+    project: { name: 'p12', qwenFile: 'p12' },
+    profile: {
+      model: 'openai:glm-5.3-flash',
+      systemPromptFile: path.join(tmp, 'sys.md'),
+      includeDirectories: [path.join(tmp, 'есть-каталог'), path.join(tmp, 'нет-такого-каталога')],
+      env: { DEMO: '1' },
+      settings: { tools: { webSearch: { enabled: true } } },
+      skills: { directories: [path.join(tmp, 'sk2')] },
+      args: ['--advisor', 'off'],
+    },
+    genDir: gen,
+    baseWords: ['qwen'],
+    userSettingsPath: path.join(tmp, 'нет-user-settings.json'),
+  });
+  check('ensureLauncher 1.12: systemPromptFile в --system-prompt, -m, env-export, args последними', (() => {
+    const sh = fs.readFileSync(v12.launcherPath, 'utf8');
+    const execLine = sh.split('\n').find((l) => l.startsWith('exec '));
+    return sh.includes("--system-prompt 'системные правила из файла'") && execLine.includes("-m 'openai:glm-5.3-flash'") && sh.includes("export DEMO='1'") && execLine.trimEnd().endsWith("'--advisor' 'off'");
+  })(), JSON.stringify(fs.readFileSync(v12.launcherPath, 'utf8').split('\n')));
+  check('ensureLauncher 1.12: несуществующий includeDirectories → warning и его нет в лаунчере', v12.warnings.some((w) => /includeDirectories не существует/.test(w) && /нет-такого-каталога/.test(w)) && !fs.readFileSync(v12.launcherPath, 'utf8').includes('нет-такого-каталога'), JSON.stringify(v12.warnings));
+  check('ensureLauncher 1.12: settings-файл = settings-поддеревья + skills (слияние)', (() => {
+    const s = JSON.parse(fs.readFileSync(v12.settingsFile, 'utf8'));
+    return s.tools.webSearch.enabled === true && s.skills.directories[0] === path.resolve(path.join(tmp, 'sk2'));
+  })(), fs.readFileSync(v12.settingsFile, 'utf8'));
+  const v12yolo = qp.ensureLauncher({ project: { name: 'p13', qwenFile: 'p13' }, profile: { approvalMode: 'plan' }, genDir: gen, baseWords: ['qwen', '--yolo'] });
+  check('ensureLauncher 1.12 (В3): -y/--yolo вырезаны из базовой команды при approvalMode + warning', (() => {
+    const execLine = fs.readFileSync(v12yolo.launcherPath, 'utf8').split('\n').find((l) => l.startsWith('exec '));
+    return v12yolo.warnings.some((w) => /--yolo убран/.test(w)) && !execLine.includes('yolo') && execLine.includes("--approval-mode 'plan'") && /^exec 'qwen' /m.test(execLine);
+  })(), JSON.stringify(v12yolo.warnings));
+  const v12yoloArgs = qp.ensureLauncher({ project: { name: 'p14', qwenFile: 'p14' }, profile: { args: ['--approval-mode', 'plan'] }, genDir: gen, baseWords: ['qwen', '-y'] });
+  check('ensureLauncher 1.12 (В3): args c --approval-mode тоже вырезает -y из базовой команды', (() => {
+    const execLine = fs.readFileSync(v12yoloArgs.launcherPath, 'utf8').split('\n').find((l) => l.startsWith('exec '));
+    return !/\s-y\s|\s-y$/.test(execLine) && execLine.includes("'--approval-mode' 'plan'");
+  })(), JSON.stringify(v12yoloArgs.warnings));
+  const evilEnvScript = qp.buildLauncherScript({ name: 'p15', baseWords: ['qwen'], env: { '1BAD': 'x', GOOD: 'y' } });
+  check('лаунчер 1.12 (М6): env-ключ вне маски не попадает в export чистой функцией', evilEnvScript.includes("export GOOD='y'") && !evilEnvScript.includes('1BAD'), JSON.stringify(evilEnvScript.split('\n')));
   const blockFile = path.join(tmp, 'blockfile');
   fs.writeFileSync(blockFile, 'x');
   const blocked = qp.ensureLauncher({ project: { name: 'p3', qwenFile: 'p3' }, profile: { prompt: 'x' }, genDir: blockFile, baseWords: ['qwen'] });
@@ -745,6 +841,12 @@ async function main() {
             mcpServers: { demo: { command: 'echo', args: ['hi'] } },
             allowedMcpServers: ['demo'],
             extensions: ['ext-a', 'ext-b'],
+            model: 'glm-test-model',
+            approvalMode: 'auto-edit',
+            maxToolCalls: 300,
+            env: { DEMO: '1', PROJECT_LANG: 'ru' },
+            settings: { tools: { webSearch: { enabled: true } } },
+            args: ['--advisor', 'off'],
           },
         },
         { name: 'ghost', path: path.join(tmp, 'нет-такого-каталога') },
@@ -775,6 +877,10 @@ async function main() {
       const b = srv.state.projects.find((x) => x.name === 'beta');
       return b && b.qwen && b.qwen.hasProfile === true && b.qwen.prompt === true && b.qwen.mcpServers === 1 && b.qwen.extensions === 2 && b.qwen.allowedMcpServers === 1 && b.qwen.skillsDirectories === 1;
     })(), JSON.stringify(srv.state.projects.map((x) => x.qwen)));
+    check('state: qwen-профиль 1.12 — model/approvalMode/env/settings/args в сводке', (() => {
+      const b = srv.state.projects.find((x) => x.name === 'beta');
+      return b.qwen.model === 'glm-test-model' && b.qwen.approvalMode === 'auto-edit' && b.qwen.maxToolCalls === 300 && b.qwen.envCount === 2 && b.qwen.settingsKeys === 1 && b.qwen.argsCount === 2 && b.qwen.sandbox === false;
+    })(), JSON.stringify(srv.state.projects.find((x) => x.name === 'beta').qwen));
     check('state: проект без профиля → qwen null (alpha)', (() => { const a = srv.state.projects.find((x) => x.name === 'alpha'); return a && a.qwen === null; })());
     check('state: qwen.profileWarnings — массив (старт без проблем — пустой)', Array.isArray(srv.state.qwen.profileWarnings) && srv.state.qwen.profileWarnings.length === 0, JSON.stringify(srv.state.qwen.profileWarnings));
     check('режим терминала определён', ['tmux', 'expect', 'pipe'].includes(srv.state.terminalMode), `режим: ${srv.state.terminalMode} (tmux: ${srv.state.tmuxAvailable ? 'есть' : 'нет'}, expect: ${srv.state.expectAvailable ? 'есть' : 'нет'})`);
@@ -1088,6 +1194,22 @@ async function main() {
         lines.includes('-i') && lines.includes('--mcp-config') && lines.includes('--allowed-mcp-server-names') && lines.includes('demo') && lines.includes('ext-a') && lines.includes('ext-b'), JSON.stringify(lines));
       check('6e: промпт с апострофом/переносом дошёл без порчи', lines.includes("ПРОФИЛЬ-ОК: это промпт проекта beta, с 'апострофом' и") && lines.includes('переносом строки'), JSON.stringify(lines.slice(0, 14)));
       check('6e: --mcp-config указывает на сгенерированный beta.mcp.json', lines.includes(path.join(gen, 'beta.mcp.json')), lines[lines.indexOf('--mcp-config') + 1] || '');
+      check('6e: 1.12 argv доехал: -m, --approval-mode, --max-tool-calls; args последними (после -e)', (() => {
+        const i = (w) => lines.indexOf(w);
+        const solid = lines.filter((x) => x !== '');
+        return lines[0] === '-m' && lines[1] === 'glm-test-model' && lines[2] === '--approval-mode' && lines[3] === 'auto-edit' && i('--max-tool-calls') === 4 && lines[5] === '300' && i('-i') === 6 && i('--advisor') > i('ext-b') && solid[solid.length - 2] === '--advisor' && solid[solid.length - 1] === 'off';
+      })(), JSON.stringify(lines));
+      check('6e: env-строки в лаунчере (export DEMO/PROJECT_LANG до exec)', (() => {
+        const sh = fs.readFileSync(launcher, 'utf8');
+        return sh.includes("export DEMO='1'") && sh.includes("export PROJECT_LANG='ru'") && sh.indexOf('export DEMO') < sh.indexOf('exec ');
+      })());
+      check('6e: settings-файл 1.12 = settings-поддерево + skills (слияние)', (() => {
+        const sh = fs.readFileSync(launcher, 'utf8');
+        const m = /export QWEN_CODE_SYSTEM_SETTINGS_PATH='([^']+)'/.exec(sh);
+        if (!m) return false;
+        const s = JSON.parse(fs.readFileSync(m[1], 'utf8'));
+        return s.tools.webSearch.enabled === true && s.skills.directories.includes(path.resolve(path.join(tmp, 'sk-extra'))) && s.skills.enabled.join() === 'one' && s.skills.disabled.join() === 'two';
+      })());
       check('6e: settings-файл скиллов: directories+enabled+disabled; в лаунчере подан через env', (() => {
         const sh = fs.readFileSync(launcher, 'utf8');
         const m = /export QWEN_CODE_SYSTEM_SETTINGS_PATH='([^']+)'/.exec(sh);

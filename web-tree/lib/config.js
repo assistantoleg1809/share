@@ -10,12 +10,28 @@
 const fs = require('fs');
 const path = require('path');
 const { expandHome } = require('./util');
-const { projectFileNames } = require('./qwen-profile');
+const { projectFileNames, ENV_KEY_RE } = require('./qwen-profile');
 
 const CONFIG_FILENAME = 'project-tree.json';
 
-/** Ключи секции projects[].qwen (per-project профиль запуска Qwen Code, 1.11). */
-const QWEN_PROFILE_KEYS = ['command', 'prompt', 'promptFile', 'skills', 'mcpServers', 'mcpConfigFile', 'allowedMcpServers', 'extensions'];
+/** Ключи секции projects[].qwen (per-project профиль запуска Qwen Code; 1.11 + 1.12). */
+const QWEN_PROFILE_KEYS = [
+  'command', 'prompt', 'promptFile', 'skills', 'mcpServers', 'mcpConfigFile', 'allowedMcpServers', 'extensions',
+  'model', 'approvalMode', 'includeDirectories', 'systemPrompt', 'systemPromptFile',
+  'appendSystemPrompt', 'appendSystemPromptFile', 'outputStyle', 'fallbackModels',
+  'allowedTools', 'excludeTools', 'disabledSlashCommands',
+  'maxSessionTurns', 'maxWallTime', 'maxToolCalls', 'maxSubagentDepth', 'sandbox',
+  'env', 'settings', 'args',
+];
+
+const APPROVAL_MODES = ['plan', 'default', 'auto-edit', 'auto', 'yolo'];
+const WALL_TIME_RE = /^[0-9]+(\.[0-9]+)?(s|m|h|d)?$/;
+
+/** Целое в диапазоне [min, 1e9] или undefined (жёсткость проверки — на вызове). */
+function intInRange(v, min) {
+  const n = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() ? parseInt(v, 10) : NaN);
+  return Number.isInteger(n) && n >= min && n <= 1e9 ? n : undefined;
+}
 
 /** Встроенные редакторы: только idea (решение Олега, follow-up #13) — остальные
  *  IDE человек добавляет сам ключом editors в project-tree.json, кнопка появится. */
@@ -111,6 +127,107 @@ function parseQwenProfile(raw, warnings, label) {
   if (allowed && allowed.length) prof.allowedMcpServers = allowed;
   const exts = stringArray(raw.extensions, `проект ${label}: qwen.extensions`, warnings);
   if (exts && exts.length) prof.extensions = exts;
+
+  /* ── 1.12: модель, режим approvals, каталоги, промпты, инструменты, лимиты, люки ── */
+  if (raw.model !== undefined) {
+    if (typeof raw.model === 'string' && raw.model.trim() && !/\s/.test(raw.model.trim()) && raw.model.trim().length < 512) prof.model = raw.model.trim();
+    else warnings.push(`проект ${label}: qwen.model — не одиночное слово без пробелов, проигнорирован`);
+  }
+  if (raw.approvalMode !== undefined) {
+    if (typeof raw.approvalMode === 'string' && APPROVAL_MODES.includes(raw.approvalMode.trim())) prof.approvalMode = raw.approvalMode.trim();
+    else warnings.push(`проект ${label}: qwen.approvalMode — не из ${APPROVAL_MODES.join('/')} — проигнорирован`);
+  }
+  const incDirs = stringArray(raw.includeDirectories, `проект ${label}: qwen.includeDirectories`, warnings);
+  if (incDirs && incDirs.length) prof.includeDirectories = incDirs;
+  if (raw.systemPrompt !== undefined) {
+    if (typeof raw.systemPrompt === 'string' && raw.systemPrompt.trim()) prof.systemPrompt = raw.systemPrompt;
+    else warnings.push(`проект ${label}: qwen.systemPrompt — не непустая строка, проигнорирован`);
+  }
+  if (raw.systemPromptFile !== undefined) {
+    if (typeof raw.systemPromptFile === 'string' && raw.systemPromptFile.trim()) {
+      if (prof.systemPrompt) warnings.push(`проект ${label}: заданы qwen.systemPrompt и qwen.systemPromptFile — используется systemPrompt`);
+      else prof.systemPromptFile = raw.systemPromptFile.trim();
+    } else warnings.push(`проект ${label}: qwen.systemPromptFile — не непустая строка, проигнорирован`);
+  }
+  if (raw.appendSystemPrompt !== undefined) {
+    if (typeof raw.appendSystemPrompt === 'string' && raw.appendSystemPrompt.trim()) prof.appendSystemPrompt = raw.appendSystemPrompt;
+    else warnings.push(`проект ${label}: qwen.appendSystemPrompt — не непустая строка, проигнорирован`);
+  }
+  if (raw.appendSystemPromptFile !== undefined) {
+    if (typeof raw.appendSystemPromptFile === 'string' && raw.appendSystemPromptFile.trim()) {
+      if (prof.appendSystemPrompt) warnings.push(`проект ${label}: заданы qwen.appendSystemPrompt и qwen.appendSystemPromptFile — используется appendSystemPrompt`);
+      else prof.appendSystemPromptFile = raw.appendSystemPromptFile.trim();
+    } else warnings.push(`проект ${label}: qwen.appendSystemPromptFile — не непустая строка, проигнорирован`);
+  }
+  if (raw.outputStyle !== undefined) {
+    if (typeof raw.outputStyle === 'string' && raw.outputStyle.trim()) prof.outputStyle = raw.outputStyle.trim();
+    else warnings.push(`проект ${label}: qwen.outputStyle — не непустая строка, проигнорирован`);
+  }
+  const fb = stringArray(raw.fallbackModels, `проект ${label}: qwen.fallbackModels`, warnings);
+  if (fb && fb.length) {
+    if (fb.length > 3) warnings.push(`проект ${label}: qwen.fallbackModels — cli берёт максимум 3, остальные отброшены`);
+    prof.fallbackModels = fb.slice(0, 3);
+  }
+  const at = stringArray(raw.allowedTools, `проект ${label}: qwen.allowedTools`, warnings);
+  if (at && at.length) prof.allowedTools = at;
+  const et = stringArray(raw.excludeTools, `проект ${label}: qwen.excludeTools`, warnings);
+  if (et && et.length) prof.excludeTools = et;
+  const dsc = stringArray(raw.disabledSlashCommands, `проект ${label}: qwen.disabledSlashCommands`, warnings);
+  if (dsc && dsc.length) prof.disabledSlashCommands = dsc;
+  if (raw.maxSessionTurns !== undefined) {
+    const n = intInRange(raw.maxSessionTurns, 0);
+    if (n !== undefined) prof.maxSessionTurns = n;
+    else warnings.push(`проект ${label}: qwen.maxSessionTurns — не целое ≥ 0, проигнорирован`);
+  }
+  if (raw.maxWallTime !== undefined) {
+    if (typeof raw.maxWallTime === 'string' && WALL_TIME_RE.test(raw.maxWallTime.trim())) prof.maxWallTime = raw.maxWallTime.trim();
+    else warnings.push(`проект ${label}: qwen.maxWallTime — не длительность вида 90 / 30s / 5m / 1h / 1d, проигнорирован`);
+  }
+  if (raw.maxToolCalls !== undefined) {
+    const n = intInRange(raw.maxToolCalls, -1);
+    if (n !== undefined) prof.maxToolCalls = n;
+    else warnings.push(`проект ${label}: qwen.maxToolCalls — не целое ≥ -1 (-1 = без лимита), проигнорирован`);
+  }
+  if (raw.maxSubagentDepth !== undefined) {
+    const n = intInRange(raw.maxSubagentDepth, 1);
+    if (n !== undefined) prof.maxSubagentDepth = n;
+    else warnings.push(`проект ${label}: qwen.maxSubagentDepth — не целое ≥ 1, проигнорирован`);
+  }
+  if (raw.sandbox !== undefined) {
+    if (typeof raw.sandbox === 'boolean') prof.sandbox = raw.sandbox;
+    else warnings.push(`проект ${label}: qwen.sandbox — не boolean, проигнорирован`);
+  }
+  if (raw.env !== undefined) {
+    if (raw.env && typeof raw.env === 'object' && !Array.isArray(raw.env)) {
+      const env = {};
+      for (const [k, v] of Object.entries(raw.env)) {
+        if (!ENV_KEY_RE.test(k)) { warnings.push(`проект ${label}: qwen.env.${k} — ключ не похож на имя переменной, пропущен`); continue; }
+        if (typeof v === 'string') env[k] = v;
+        else if (typeof v === 'number' || typeof v === 'boolean') env[k] = String(v);
+        else warnings.push(`проект ${label}: qwen.env.${k} — значение не строка/число/boolean, пропущено`);
+      }
+      if (Object.keys(env).length) prof.env = env;
+    } else warnings.push(`проект ${label}: qwen.env — не объект, проигнорирован`);
+  }
+  if (raw.settings !== undefined) {
+    if (raw.settings && typeof raw.settings === 'object' && !Array.isArray(raw.settings)) {
+      const st = { ...raw.settings };
+      if (st.skills !== undefined) {
+        warnings.push(`проект ${label}: qwen.settings.skills — скиллы задаётся выделенным ключом qwen.skills, он сильнее; из settings.skills удалено`);
+        delete st.skills;
+      }
+      if (Object.keys(st).length) prof.settings = st;
+    } else warnings.push(`проект ${label}: qwen.settings — не объект, проигнорирован`);
+  }
+  if (raw.args !== undefined) {
+    if (Array.isArray(raw.args) && raw.args.length) {
+      // алфавит как у command (решение Олега 2026-12-30): одно плохое слово →
+      // ВЕСЬ args отброшен — предсказуемо «либо полный набор, либо никакого»
+      const ok = raw.args.every((w) => typeof w === 'string' && /^[A-Za-z0-9_./:=,%@+~-]+$/.test(w));
+      if (ok) prof.args = raw.args.filter((w) => w !== '');
+      else warnings.push(`проект ${label}: qwen.args — есть слово вне безопасного алфавита (нужны простые слова без кавычек/пробелов, как у qwen.command) — весь args отброшен`);
+    } else warnings.push(`проект ${label}: qwen.args — не непустой массив строк, проигнорирован`);
+  }
   return Object.keys(prof).length ? prof : null;
 }
 
@@ -273,4 +390,4 @@ function resolveEditors(raw, warnings) {
   return editors;
 }
 
-module.exports = { loadConfig, ConfigError, BUILTIN_EDITORS, CONFIG_FILENAME, defaultShell, parseQwenProfile, safeCommand };
+module.exports = { loadConfig, ConfigError, BUILTIN_EDITORS, CONFIG_FILENAME, defaultShell, parseQwenProfile, safeCommand, QWEN_PROFILE_KEYS, APPROVAL_MODES };
