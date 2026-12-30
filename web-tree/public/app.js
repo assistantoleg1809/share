@@ -8,7 +8,7 @@
 
   const POLL_MS = 4000;
   const BASE_FONT = 14;
-  const CLIENT_VERSION = '1.12.0'; // синхронно с package.json; selfcheck сверяет с сервером
+  const CLIENT_VERSION = '1.13.0'; // синхронно с package.json; selfcheck сверяет с сервером
   const RELOAD_KEY = 'webtree.autoreload'; // loop-guard автообновления вкладки
 
   async function api(path, opts) {
@@ -156,6 +156,11 @@
     tree: [],
     expanded: new Set(),
     selected: null, // {project, path}
+    // 1.13: свёрнутость карточек прогонов — в App-стейте (не в DOM): полный
+    // ререндер каждые 4 с не должен сбивать пользовательское сворачивание
+    collapsedRuns: new Set(), // ключи, свёрнутые вручную
+    expandedRuns: new Set(), // ключи, развёрнутые вручную (не «горячие»)
+    _detailsSig: null, // сигнатурный диф рендера деталей (§2.8 спеки 1.13)
     _timer: null,
     _lastUpdated: null,
     _versionMismatch: null,
@@ -237,7 +242,7 @@
         this._handleServerVersion(body.version);
         this.tree = body.tree;
         this._lastUpdated = Date.now();
-        conn.textContent = 'сервер: на связи';
+        conn.textContent = 'на связи' + (this.state ? ` · ${this.state.host}:${this.state.port}` : '');
         conn.dataset.kind = 'ok';
         this.globalError(this._versionMismatch ? this._versionMismatch + ' — обнови вкладку (Cmd+R)' : '');
         this.renderTree();
@@ -245,7 +250,7 @@
         // полоса сессий + бейдж «терминалов: N» живут на union с деревом
         if (global.TermUI && global.TermUI.renderSessions) global.TermUI.renderSessions();
       } catch (e) {
-        conn.textContent = 'сервер: недоступен';
+        conn.textContent = 'нет связи';
         conn.dataset.kind = 'err';
         this.globalError('не удалось обновить дерево: ' + e.message);
       }
@@ -286,17 +291,16 @@
         const row = el('div', 'project-row' + (p.exists ? '' : ' missing'));
         row.appendChild(el('span', 'twisty', this.expanded.has(p.name) ? '▾' : '▸'));
         row.appendChild(el('span', 'pname', p.name));
+        // 1.13: мини-точка состояния проекта вместо ⚠-бейджа (словарь §1.3)
+        const pd = el('span', 'proj-dot ' + (!p.exists ? 'dot-red' : p.error ? 'dot-yellow' : 'dot-green'));
+        pd.title = !p.exists ? (p.error || 'каталог проекта не существует') : (p.error || 'ок');
+        row.appendChild(pd);
         if (p.exists) {
           row.appendChild(el('span', 'count', `${p.worktreeCount} ворктри`));
         } else {
           const err = el('span', 'count err', 'нет каталога');
           err.title = p.error || '';
           row.appendChild(err);
-        }
-        if (p.error && p.exists) {
-          const warn = el('span', 'count err', '⚠');
-          warn.title = p.error;
-          row.appendChild(warn);
         }
         row.addEventListener('click', () => {
           if (this.expanded.has(p.name)) this.expanded.delete(p.name);
@@ -323,47 +327,72 @@
       const isSel = this.selected && this.selected.project === p.name && this.selected.path === w.path;
       if (isSel) row.classList.add('selected');
 
+      // 1.13: ведущая LED-точка — «светофор» (приоритет красный > оранжевый >
+      // жёлтый > циан > зелёный > серый); статус dirty/чистый/пути нет переехал
+      // сюда из бейджей, причина цвета — в тултипе
+      row.appendChild(this._wtDot(w));
+
       const label = el('span', 'branch mono');
       label.textContent = w.isMain ? '★ ' + (w.branch || 'detached') : (w.branch || 'detached');
       label.title = w.path + (w.detached ? ' (detached HEAD ' + (w.head || '') + ')' : '');
       row.appendChild(label);
 
+      // бейджи — только служебные (↑N ↓M ⌨); статусы ворктри и ship-kit
+      // читаются с точки и одного агрегатного бейджа
       const badges = el('span', 'wt-badges');
-      if (!w.pathExists) {
-        const b = el('span', 'b red', '✖ пути нет');
-        b.title = w.error || 'каталог ворктри отсутствует';
-        badges.appendChild(b);
-      } else if (w.dirty === true) {
-        badges.appendChild(el('span', 'b yellow', '● dirty'));
-      } else if (w.dirty === false) {
-        badges.appendChild(el('span', 'b green', '● чистый'));
-      } else if (w.error) {
-        const b = el('span', 'b gray', '● ?');
-        b.title = w.error;
-        badges.appendChild(b);
-      }
       if (w.ahead != null && w.ahead > 0) badges.appendChild(el('span', 'b blue', '↑' + w.ahead));
       if (w.behind != null && w.behind > 0) badges.appendChild(el('span', 'b magenta', '↓' + w.behind));
-      if (w.terminalAlive) badges.appendChild(el('span', 'b cyan', '⌨ терминал'));
-      // ship-kit: «🚢 <КЛЮЧ>: ждёт N» — жёлтый при N>0, зелёный при waiting=0, FAILURE — красная пометка
-      if (w.shipkit && w.shipkit.runs) {
-        for (const run of w.shipkit.runs.slice(0, 2)) {
-          let cls, text;
-          if (run.failures) { cls = 'red'; text = `🚢 ${run.key}: FAILURE`; }
-          else if (run.waiting.length) { cls = 'yellow'; text = `🚢 ${run.key}: ждёт ${run.waiting.length}`; }
-          else { cls = 'green'; text = `🚢 ${run.key}: закрыт`; }
-          const b = el('span', 'b ' + cls, text);
-          const wl = run.waiting.map((s) => `${s.slot} — ${s.wait}`).join('; ');
-          b.title = `ship-kit прогон ${run.key}: слоты ${run.slotsDone}/${run.slotsTotal}, открытых ${run.slotsOpen}` +
-            (wl ? `\nждёт человека: ${wl}` : '') + (run.failures ? `\nFAILURE × ${run.failures}` : '');
-          badges.appendChild(b);
-        }
-        const extra = w.shipkit.runs.length - 2;
-        if (extra > 0) badges.appendChild(el('span', 'b gray', `🚢 +${extra}`));
+      if (w.terminalAlive) {
+        const t = el('span', 'b cyan', '⌨');
+        t.title = 'живой терминал/qwen-сессия';
+        badges.appendChild(t);
       }
+      const skBadge = this._shipkitBadge(w.shipkit);
+      if (skBadge) badges.appendChild(skBadge);
       row.appendChild(badges);
       row.addEventListener('click', () => this.select(p.name, w.path));
       return row;
+    },
+
+    /* Цвет LED-точки ворктри по словарю §1.3 спеки 1.13; title — причина. */
+    _wtDot(w) {
+      let cls = 'dot-gray', why = w.error || 'статус неизвестен';
+      const sk = w.shipkit;
+      if (w.pathExists === false) {
+        cls = 'dot-red'; why = w.error || 'каталог ворктри отсутствует';
+      } else if (sk && sk.hasFailure) {
+        cls = 'dot-red'; why = 'ship-kit: FAILURE — смотри журнал прогона';
+      } else if (sk && (sk.totalWaiting > 0 || sk.gatesInFlight > 0)) {
+        cls = 'dot-orange';
+        why = 'ship-kit: ждёт тебя ' + sk.totalWaiting + (sk.gatesInFlight ? ' · гейтов в полёте ' + sk.gatesInFlight : '');
+      } else if (w.dirty === true) {
+        cls = 'dot-yellow'; why = 'есть изменения (dirty)';
+      } else if (w.terminalAlive) {
+        cls = 'dot-cyan'; why = 'живой терминал';
+      } else if (w.dirty === false) {
+        cls = 'dot-green'; why = 'рабочее дерево чистое';
+      }
+      const d = el('span', 'wt-dot ' + cls);
+      d.title = why;
+      return d;
+    },
+
+    /* ship-kit в дереве — один агрегатный бейдж вместо россыпи «🚢 …»:
+       FAILURE красным → «ждёт N» оранжевым → «ок» зелёным (один прогон) → тишина. */
+    _shipkitBadge(sk) {
+      if (!sk || !sk.runs || !sk.runs.length) return null;
+      let cls, text;
+      if (sk.hasFailure) { cls = 'red'; text = '🚢 FAILURE'; }
+      else if (sk.totalWaiting > 0) { cls = 'orange'; text = '🚢 ждёт ' + sk.totalWaiting; }
+      else if (sk.runs.length === 1 && sk.runs[0].slotsOpen === 0) { cls = 'green'; text = '🚢 ок'; }
+      else return null; // прогоны в работе или несколько закрытых — дерево молчит (детали в панели)
+      const b = el('span', 'b ' + cls, text);
+      b.title = 'ship-kit:\n' + sk.runs.map((r) =>
+        `${r.key}: слоты ${r.slotsDone}/${r.slotsTotal}, открытых ${r.slotsOpen}` +
+        (r.waiting.length ? `, ждёт человека: ${r.waiting.map((s) => `${s.slot} — ${s.wait}`).join('; ')}` : '') +
+        (r.failures ? `, FAILURE × ${r.failures}` : '')
+      ).join('\n');
+      return b;
     },
 
     select(project, path) {
@@ -397,12 +426,19 @@
 
     renderDetails() {
       const root = document.getElementById('details');
-      if (!this.selected) {
+      const sel = this.selected;
+      // 1.13 §2.8: сигнатурный диф — без изменений данных DOM не пересоздаём
+      // (иначе 4-с поллинг сбивает скролл журнала/выделение текста и «мигает»)
+      const sig = this._detailsSignature(sel);
+      if (sig === this._detailsSig) return;
+      this._detailsSig = sig;
+      this.renderCrumbs();
+      if (!sel) {
         root.textContent = '';
-        root.appendChild(el('div', 'empty', 'выбери ворктри слева — панель деталей появится здесь'));
+        root.appendChild(this._detailsEmpty());
         return;
       }
-      const { project, path } = this.selected;
+      const { project, path } = sel;
       const p = this.projectOf(project);
       const w = p && this.worktreeOf(project, path);
       root.textContent = '';
@@ -412,22 +448,31 @@
         return;
       }
 
+      // шапка-карточка (мокап зона 4): чип ветки + роль (+@head для detached),
+      // путь с явной кнопкой копирования (клик по пути тоже копирует)
+      const head = el('div', 'details-head');
       const h = el('h2');
       h.appendChild(el('span', 'chip' + (w.isMain ? ' main' : ''), w.branch || 'detached'));
-      if (w.isMain) h.appendChild(el('span', 'muted', ' основной чекаут'));
+      h.appendChild(el('span', 'muted', w.isMain ? ' основной чекаут' : ' ворктри'));
       if (w.detached) h.appendChild(el('span', 'muted mono', ' @' + (w.head || '')));
-      root.appendChild(h);
-
-      const pathEl = el('div', 'path mono');
-      pathEl.textContent = w.path;
-      pathEl.title = w.path + ' — клик копирует';
-      pathEl.addEventListener('click', () => {
+      head.appendChild(h);
+      const pathRow = el('div', 'path-row');
+      const copyPath = () => {
         try { navigator.clipboard.writeText(w.path); this.toast('путь скопирован', 'ok'); } catch (e) { /* ignore */ }
-      });
-      root.appendChild(pathEl);
+      };
+      const pathEl = el('div', 'path mono', w.path);
+      pathEl.title = w.path + ' — клик копирует';
+      pathEl.addEventListener('click', copyPath);
+      const copyBtn = el('button', 'btn sm', '⧉');
+      copyBtn.title = 'скопировать путь';
+      copyBtn.addEventListener('click', copyPath);
+      pathRow.appendChild(pathEl);
+      pathRow.appendChild(copyBtn);
+      head.appendChild(pathRow);
+      root.appendChild(head);
 
       const badges = el('div', 'status-badges');
-      const add = (cls, text, title) => { const b = el('span', 'b ' + cls, text); if (title) b.title = title; badges.appendChild(b); };
+      const add = (cls, text, title) => { const b = el('span', 'b ' + cls, text); if (title) b.title = title; badges.appendChild(b); return b; };
       add(w.pathExists === false ? 'red' : 'green', w.pathExists === false ? '✖ путь не существует' : '✓ путь существует');
       if (w.dirty === true) add('yellow', '● есть изменения');
       else if (w.dirty === false) add('green', '● рабочее дерево чистое');
@@ -435,10 +480,15 @@
       const ab = [];
       if (w.ahead == null && w.behind == null) ab.push('upstream: —');
       else ab.push(`↑${w.ahead == null ? 0 : w.ahead} ↓${w.behind == null ? 0 : w.behind}`);
-      add('blue', ab.join(' '));
+      const abChip = add('blue', ab.join(' '));
+      if (w.upstream) abChip.title = `ahead/behind относительно ${w.upstream}`;
       add(w.terminalAlive ? 'cyan' : 'gray', w.terminalAlive ? '⌨ живой терминал' : '⌨ терминала нет');
       add('gray', `ворктри у проекта: ${p.worktreeCount}`);
       root.appendChild(badges);
+
+      // баннер «требуется твой ответ» — над действиями и карточками прогонов (1.13 §2.4)
+      const banner = this._actionBanner(w);
+      if (banner) root.appendChild(banner);
 
       const actions = el('div', 'actions');
 
@@ -461,7 +511,7 @@
       // главная кнопка — нативное окно Terminal.app (follow-up #11, выбор Олега):
       // открытие с привязкой ворктри→окно (повторный клик = фокус того же окна,
       // дубликатов нет); недоступно — фолбэк на панель
-      const termBtn = el('button', 'btn', w.terminalAlive ? '⌨ терминал проекта (живой)' : '⌨ терминал проекта');
+      const termBtn = el('button', 'btn primary', w.terminalAlive ? '⌨ терминал проекта (живой)' : '⌨ терминал проекта');
       termBtn.title = 'открывает окно Terminal.app в этом ворктри; повторный клик переключает на то же окно (новое не создаётся). Qwen — кнопкой ниже';
       termBtn.addEventListener('click', () => this.openTerminalProject(w));
       row2.appendChild(termBtn);
@@ -518,6 +568,130 @@
 
       // ship-kit: блок только если в ворктри есть .qwen/tmp/ship-kit
       if (w.shipkit) root.appendChild(this.renderShipKit(w.shipkit));
+    },
+
+    /** Крошки «Проекты › проект / ветка» в топбаре (1.13 §2.1): ориентация
+     *  «где я»; сегмент проекта кликабелен — раскрыть в дереве и проскроллить. */
+    renderCrumbs() {
+      const c = document.getElementById('crumbs');
+      if (!c) return;
+      c.textContent = '';
+      c.appendChild(el('span', 'seg', 'Проекты'));
+      const sel = this.selected;
+      if (!sel) { c.title = 'Проекты'; return; }
+      c.appendChild(el('span', 'sep', '›'));
+      const segP = el('span', 'seg link', sel.project);
+      segP.title = 'раскрыть проект в дереве';
+      segP.addEventListener('click', () => {
+        this.expanded.add(sel.project);
+        if (global.Layout) { global.Layout.state.expanded = [...this.expanded]; global.Layout.save(); }
+        this.renderTree();
+        // перебор вместо querySelector: имя проекта — произвольная строка конфига
+        // (хвостовой \ ломал экранирование селектора тихим null — ревью 1.13 Б1)
+        let node = null;
+        for (const n of document.querySelectorAll('#tree .project')) {
+          if (n.dataset.name === sel.project) { node = n.querySelector('.project-row'); break; }
+        }
+        if (node) node.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      });
+      c.appendChild(segP);
+      c.appendChild(el('span', 'sep', '/'));
+      const w = this.worktreeOf(sel.project, sel.path);
+      c.appendChild(el('span', 'seg mono', w ? (w.branch || 'detached') : '—'));
+      c.title = sel.path || 'Проекты';
+    },
+
+    /** Сигнатура данных панели деталей: селекшн + проект + ворктри (включая
+     *  shipkit целиком). Дешёвый JSON.stringify — сравнение перед ререндером. */
+    _detailsSignature(sel) {
+      if (!sel) return 'empty';
+      const p = this.projectOf(sel.project);
+      const w = p && this.worktreeOf(sel.project, sel.path);
+      return JSON.stringify([
+        sel.project,
+        sel.path,
+        p ? { exists: p.exists, error: p.error, worktreeCount: p.worktreeCount } : null,
+        w || null,
+      ]);
+    },
+
+    _detailsEmpty() {
+      const d = el('div', 'details-empty');
+      d.appendChild(el('div', 'details-empty-tree', '🌳'));
+      d.appendChild(el('div', null, 'выбери ворктри слева — панель деталей появится здесь'));
+      return d;
+    },
+
+    /** Баннер «требуется твой ответ» (1.13 §2.4): оранжевый — ждёт человека /
+     *  гейты в полёте, красный — FAILURE (приоритетнее). Действие — фокус окна
+     *  агента: гейт снимает человек в сессии, web-tree approve сам не шлёт. */
+    _actionBanner(w) {
+      const sk = w.shipkit;
+      if (!sk || (!sk.totalWaiting && !sk.gatesInFlight && !sk.hasFailure)) return null;
+      const fail = !!sk.hasFailure;
+      const failTotal = sk.runs.reduce((a, r) => a + (r.failures || 0), 0);
+      const hot = this._hottestRun(sk);
+      const b = el('div', 'action-banner ' + (fail ? 'action-fail' : 'action-wait'));
+      const mid = el('div', 'banner-mid');
+      const title = el('div', 'banner-title');
+      title.appendChild(el('span', 'banner-icon', fail ? '✖' : '⏳'));
+      title.appendChild(document.createTextNode(fail ? `FAILURE × ${failTotal} — ${hot.key}` : `Требуется твой ответ — ${hot.key}`));
+      mid.appendChild(title);
+      const sub = el('div', 'banner-sub');
+      const bits = [];
+      const waits = [];
+      for (const r of sk.runs) for (const s of r.waiting) waits.push(`${r.key} · ${s.slot} · ${s.wait === '—' ? '?' : s.wait}`);
+      if (waits.length) bits.push(waits.slice(0, 3).join(' · ') + (waits.length > 3 ? ` …и ещё ${waits.length - 3}` : ''));
+      if (sk.gatesInFlight) bits.push(`гейты в полёте: ${sk.gatesInFlight}`);
+      if (fail) bits.push('смотри журнал прогона');
+      if (bits.length) sub.textContent = bits.join(' · ');
+      mid.appendChild(sub);
+      b.appendChild(mid);
+      const btns = el('div', 'banner-btns');
+      const q = el('button', 'btn orange', '🤖 Открыть Qwen-сессию');
+      q.title = 'фокус нативного окна с агентом — там он ждёт твой ответ; web-tree approve сам не шлёт';
+      q.addEventListener('click', () => this.openNativeQwen(w.path));
+      btns.appendChild(q);
+      const plan = el('button', 'btn', 'К плану ↓');
+      plan.title = 'прокрутить к карточке прогона';
+      plan.addEventListener('click', () => this._scrollToRun(hot.key));
+      btns.appendChild(plan);
+      b.appendChild(btns);
+      return b;
+    },
+
+    /* «Тепло» прогона для сортировки hot-first: ждёт человека → FAILURE → в работе → закрыт. */
+    _runHeat(r) {
+      if (r.waiting.length) return 3;
+      if (r.failures) return 2;
+      if (r.slotsOpen > 0) return 1;
+      return 0;
+    },
+
+    _hottestRun(sk) {
+      return [...sk.runs].sort((r1, r2) =>
+        (this._runHeat(r2) - this._runHeat(r1)) || String(r2.lastTs || '').localeCompare(String(r1.lastTs || '')))[0];
+    },
+
+    /* DOM-id карточки прогона: небезопасные символы → _<hex>_ (инъективно,
+       иначе «a b» и «a_b» слились бы в один id — ревью 1.13 Б2). */
+    _runId(key) {
+      return 'run-' + String(key).replace(/[^A-Za-z0-9_.-]/g, (c) => '_' + c.charCodeAt(0).toString(16) + '_');
+    },
+
+    /** «К плану ↓»: скролл к карточке прогона + краткая оранжевая подсветка. */
+    _scrollToRun(key) {
+      const card = document.getElementById(this._runId(key));
+      if (!card) return;
+      card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      card.classList.add('flash-plan');
+      setTimeout(() => card.classList.remove('flash-plan'), 1500);
+    },
+
+    /* «YYYY-MM-DD HH:MM» → «дд.мм чч:мм» (полный таймстемп — в тултипе строки). */
+    _shortTs(ts) {
+      const s = String(ts || '');
+      return s.length >= 16 ? s.slice(8, 10) + '.' + s.slice(5, 7) + s.slice(10) : s;
     },
 
     /** Осознанное переключение типа сессии (follow-up #10): живая сессия того же
@@ -605,75 +779,111 @@
 
     renderShipKit(sk) {
       const box = el('div', 'shipkit');
-      const h = el('h3', null, '🚢 ship-kit');
+      const head = el('div', 'shipkit-head');
+      const h = el('h3', null, '🚢 ship-kit · прогоны');
       h.title = 'ship-kit — конвейер «тикет → прод»: агент ведёт прогон по плану, слоты закрываются по очереди';
-      if (sk.hasFailure) h.appendChild(el('span', 'b red', 'FAILURE'));
-      if (sk.gatesInFlight) h.appendChild(el('span', 'b blue', `гейты в полёте: ${sk.gatesInFlight}`));
-      box.appendChild(h);
+      head.appendChild(h);
+      head.appendChild(el('span', 'count', `прогонов ${sk.runs.length} · ждёт тебя ${sk.totalWaiting} · гейтов в полёте ${sk.gatesInFlight}`));
+      box.appendChild(head);
       // легенда: блок должен читаться без знания внутренностей ship-kit
       const legend = el('div', 'shipkit-legend');
-      legend.textContent = 'слот = задача прогона (шаг конвейера). Статусы: ✓ выполнен · открыт — не начата или в работе · ⏳ ждёт человека — нужен твой ответ';
+      legend.textContent = 'слот = задача прогона · ✓ выполнен · ○ открыт — в работе или не начат · ⏳ ждёт тебя — нужен твой ответ';
       box.appendChild(legend);
 
-      for (const run of sk.runs) {
-        const rc = el('div', 'shipkit-run');
-        const head = el('div', 'shipkit-run-head');
-        head.appendChild(el('span', 'chip mono', run.key));
-        head.appendChild(el('span', 'muted small', `слоты ${run.slotsDone}/${run.slotsTotal} выполнено · открытых ${run.slotsOpen}`));
-        if (run.waiting.length) head.appendChild(el('span', 'b yellow', `ждёт человека: ${run.waiting.length}`));
-        else if (run.slotsTotal) head.appendChild(el('span', 'b green', 'все слоты закрыты'));
-        if (run.failures) head.appendChild(el('span', 'b red', `FAILURE × ${run.failures}`));
-        if (run.lastTs) head.appendChild(el('span', 'muted small mono', run.lastTs));
-        rc.appendChild(head);
-        if (run.intro) rc.appendChild(el('div', 'shipkit-intro', run.intro)); // что за прогон — человеческим языком
+      // ручные свёрнутости исчезнувших прогонов не копим
+      const keys = new Set(sk.runs.map((r) => r.key));
+      for (const k of [...this.collapsedRuns]) if (!keys.has(k)) this.collapsedRuns.delete(k);
+      for (const k of [...this.expandedRuns]) if (!keys.has(k)) this.expandedRuns.delete(k);
 
-        // реестр слотов: «T3 · апрув ревьюера» — смысл считывается без легенды реестра
-        const reg = el('div', 'shipkit-slots');
-        for (const s of run.slots || []) {
-          const line = el('span', 'shipkit-slot');
-          line.appendChild(el('span', 'mono small', s.slot));
-          const cls = s.status === 'выполнен' ? 'green' : s.status === 'ждёт человека' ? 'yellow' : 'gray';
-          const b = el('span', 'b ' + cls, s.status);
-          b.title = `слот ${s.slot}: ${s.status}` +
+      // hot-first: ждёт тебя → FAILURE → в работе → закрыт; внутри группы — по свежести
+      const runs = [...sk.runs].sort((r1, r2) =>
+        (this._runHeat(r2) - this._runHeat(r1)) || String(r2.lastTs || '').localeCompare(String(r1.lastTs || '')));
+      runs.forEach((run, i) => box.appendChild(this._runCard(run, i === 0)));
+      return box;
+    },
+
+    /** Карточка прогона («пайплайн» мокапа): голова (клик — toggle свёрнутости,
+     *  состояние в App-стейте) + интро + полоса слотов со стрелками + очередь
+     *  «ждёт тебя» + гейты в полёте + журнал (Event Log). */
+    _runCard(run, hotDefault) {
+      const expanded = this.expandedRuns.has(run.key) ? true
+        : this.collapsedRuns.has(run.key) ? false : hotDefault;
+      const card = el('div', 'shipkit-run' + (expanded ? '' : ' collapsed'));
+      card.id = this._runId(run.key);
+
+      const head = el('div', 'shipkit-run-head');
+      const tog = el('span', 'run-toggle', expanded ? '▾' : '▸');
+      head.appendChild(tog);
+      head.appendChild(el('span', 'chip mono', run.key));
+      let stCls, stText;
+      if (run.failures) { stCls = 'b red'; stText = `FAILURE × ${run.failures}`; }
+      else if (run.waiting.length) { stCls = 'b orange'; stText = 'ЖДЁТ ТЕБЯ'; }
+      else if (run.slotsOpen > 0) { stCls = 'b blue'; stText = 'В РАБОТЕ'; }
+      else { stCls = 'b green'; stText = 'ЗАКРЫТ'; }
+      head.appendChild(el('span', stCls, stText));
+      head.appendChild(el('span', 'muted small', `слоты ${run.slotsDone}/${run.slotsTotal} · открытых ${run.slotsOpen}`));
+      if (run.lastTs) head.appendChild(el('span', 'muted small mono', run.lastTs));
+      head.addEventListener('click', () => {
+        const nowCollapsed = card.classList.toggle('collapsed');
+        tog.textContent = nowCollapsed ? '▸' : '▾';
+        if (nowCollapsed) { this.collapsedRuns.add(run.key); this.expandedRuns.delete(run.key); }
+        else { this.expandedRuns.add(run.key); this.collapsedRuns.delete(run.key); }
+      });
+      card.appendChild(head);
+
+      const body = el('div', 'run-body');
+      if (run.intro) body.appendChild(el('div', 'shipkit-intro', run.intro)); // что за прогон — человеческим языком
+
+      // полоса слотов: T1 → T2 → T3… (✓ выполнен / ⏳ ждёт тебя — с оранжевой
+      // рамкой-свечением / ○ открыт); слоты закрываются по очереди — стрелки честны
+      if (run.slots && run.slots.length) {
+        const strip = el('div', 'slot-strip');
+        run.slots.forEach((s, i) => {
+          if (i) strip.appendChild(el('span', 'slot-arrow', '→'));
+          const chip = el('span', 'slot-chip ' + (s.status === 'выполнен' ? 'done' : s.status === 'ждёт человека' ? 'wait' : 'open'));
+          chip.appendChild(el('span', 'mono', s.slot));
+          chip.appendChild(el('span', 'slot-glyph', s.status === 'выполнен' ? '✓' : s.status === 'ждёт человека' ? '⏳' : '○'));
+          chip.title = `слот ${s.slot}: ${s.status}` +
             (s.att && s.att !== '—' ? ` · попытка ${s.att}` : '') +
             (s.wait && s.wait !== '—' ? ` · чего ждёт: ${s.wait}` : '');
-          line.appendChild(b);
-          if (s.wait && s.wait !== '—') line.appendChild(el('span', 'muted small', '· ' + s.wait));
-          reg.appendChild(line);
-        }
-        if (run.slots && run.slots.length) rc.appendChild(reg);
-
-        // очередь «что ждёт тебя»
-        if (run.waiting.length) {
-          const q = el('div', 'shipkit-queue');
-          q.appendChild(el('div', 'muted small', 'ждёт тебя:'));
-          for (const s of run.waiting) {
-            const line = el('div', 'shipkit-wait mono small');
-            line.textContent = `${s.slot} — ${s.wait === '—' ? '?' : s.wait}`;
-            q.appendChild(line);
-          }
-          rc.appendChild(q);
-        }
-
-        // последние строки журнала (FAILURE — красным)
-        if (run.journal && run.journal.length) {
-          const j = el('div', 'shipkit-journal');
-          j.appendChild(el('div', 'muted small', 'журнал:'));
-          for (const line of run.journal) {
-            const row = el('div', 'mono small' + (/FAILURE/.test(line.text) ? ' failure' : ''));
-            row.textContent = `${line.ts} · ${line.text}`;
-            j.appendChild(row);
-          }
-          rc.appendChild(j);
-        }
-
-        // токены гейтов в полёте
-        for (const g of run.gates) {
-          rc.appendChild(el('div', 'muted small mono', `⏳ гейт: ${g.slot} (${g.cls}) — ${g.file}`));
-        }
-        box.appendChild(rc);
+          strip.appendChild(chip);
+        });
+        body.appendChild(strip);
       }
-      return box;
+
+      // очередь «что ждёт тебя»
+      if (run.waiting.length) {
+        const q = el('div', 'shipkit-queue');
+        q.appendChild(el('div', 'muted small', 'ждёт тебя:'));
+        for (const s of run.waiting) {
+          const line = el('div', 'shipkit-wait mono small');
+          line.textContent = `${s.slot} — ${s.wait === '—' ? '?' : s.wait}`;
+          q.appendChild(line);
+        }
+        body.appendChild(q);
+      }
+
+      // токены гейтов в полёте
+      for (const g of run.gates) {
+        body.appendChild(el('div', 'muted small mono shipkit-gate', `⏳ гейт в полёте: ${g.slot} (${g.cls})`));
+      }
+
+      // журнал — Event Log мокапа: [дд.мм чч:мм] · текст; FAILURE красным,
+      // «ждёт:» с оранжевым маркером (кап 5 строк живёт в lib/shipkit.js)
+      if (run.journal && run.journal.length) {
+        const j = el('div', 'run-journal');
+        j.appendChild(el('div', 'muted small jhead', 'журнал · последние 5'));
+        for (const line of run.journal) {
+          const row = el('div', 'jrow mono' + (/FAILURE/.test(line.text) ? ' failure' : ''));
+          if (/ждёт:/.test(line.text)) row.appendChild(el('span', 'jwait', '⏳ '));
+          row.appendChild(document.createTextNode(`[${this._shortTs(line.ts)}] · ${line.text}`));
+          row.title = line.ts;
+          j.appendChild(row);
+        }
+        body.appendChild(j);
+      }
+      card.appendChild(body);
+      return card;
     },
 
     async openIde(path, editor) {

@@ -179,6 +179,7 @@ async function buildTree() {
         dirty: null,
         ahead: null,
         behind: null,
+        upstream: null,
         terminalAlive: false,
         shipkit: null,
         error: null,
@@ -194,6 +195,7 @@ async function buildTree() {
         item.dirty = st.dirty;
         item.ahead = st.ahead;
         item.behind = st.behind;
+        item.upstream = st.upstream || null; // тултип чипа ↑N ↓M в деталях (1.13)
         if (!item.branch || item.branch === 'detached') item.branch = st.branch || item.branch;
       } else {
         item.error = st.error;

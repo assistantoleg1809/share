@@ -14,6 +14,11 @@
   --cyan: #5ac8fa;
   --magenta: #ff7ab2;
   --border: #343a46;
+  /* 1.13: оранжевый — строго «нужно твоё действие» (ждёт человека, гейт, баннер),
+     жёлтый остаётся «внимание, не блокирует» (dirty) */
+  --orange: #ff9f0a;
+  --orange-bg: #3a2710;
+  --orange-border: #6b4a15;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
 
@@ -50,6 +55,25 @@ body {
 }
 .brand { font-weight: 600; white-space: nowrap; }
 #server-info { max-width: 46vw; }
+
+/* 1.13: крошки «Проекты › проект / ветка» — ориентация «где я» (аналог
+   центрального поля мокапа); сегмент проекта кликабелен */
+.crumbs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.crumbs .seg { overflow: hidden; text-overflow: ellipsis; }
+.crumbs .seg.link { cursor: pointer; }
+.crumbs .seg.link:hover { color: var(--fg); text-decoration: underline; }
+.crumbs .sep { color: var(--border); flex: none; }
 
 .chip {
   padding: 2px 10px;
@@ -211,6 +235,23 @@ body.dragging-split { user-select: none !important; -webkit-user-select: none !i
 }
 .wt-badges { display: flex; gap: 6px; flex-wrap: wrap; }
 
+/* 1.13: ведущая LED-точка ворктри — «светофор» состояний, приоритет
+   красный > оранжевый > жёлтый > циан > зелёный > серый; причина — в title */
+.wt-dot, .proj-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: #565f6e;
+}
+.proj-dot { width: 7px; height: 7px; }
+.wt-dot.dot-red, .proj-dot.dot-red { background: var(--red); }
+.wt-dot.dot-orange, .proj-dot.dot-orange { background: var(--orange); box-shadow: 0 0 6px rgba(255, 159, 10, .55); }
+.wt-dot.dot-yellow, .proj-dot.dot-yellow { background: var(--yellow); }
+.wt-dot.dot-cyan, .proj-dot.dot-cyan { background: var(--cyan); }
+.wt-dot.dot-green, .proj-dot.dot-green { background: var(--green); }
+.wt-dot.dot-gray, .proj-dot.dot-gray { background: #565f6e; }
+
 .b {
   font-size: 11px;
   padding: 1px 7px;
@@ -226,19 +267,79 @@ body.dragging-split { user-select: none !important; -webkit-user-select: none !i
 .b.cyan { background: #143a4a; color: var(--cyan); }
 .b.magenta { background: #3d1a33; color: var(--magenta); }
 .b.gray { background: var(--bg3); color: var(--muted); }
+.b.orange { background: var(--orange-bg); color: var(--orange); }
 
 /* ── панель деталей ────────────────────────────────────────────── */
 .details h2 { margin: 0 0 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chip.main { background: #16324a; color: var(--blue); }
+.details-head {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.details-head h2 { margin: 0 0 8px; }
+.path-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .details .path {
   color: var(--muted);
   font-size: 13px;
-  margin-bottom: 12px;
   word-break: break-all;
   cursor: copy;
+  flex: 1;
+  min-width: 0;
 }
+.details-empty {
+  height: 100%;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted);
+}
+.details-empty-tree { font-size: 44px; line-height: 1; opacity: .75; }
 .status-badges { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
 .actions .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+
+/* 1.13: баннер «требуется твой ответ» — оранжевый/красный, в потоке деталей
+   (не fixed — не перекрывает сплиттеры и не меняет раскладку workarea) */
+.action-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+}
+.action-banner.action-wait {
+  background: var(--orange-bg);
+  border: 1px solid var(--orange-border);
+  color: #ffd9a0;
+}
+.action-banner.action-wait .banner-icon { color: var(--orange); }
+.action-banner.action-fail {
+  background: #3a1512;
+  border: 1px solid #5a2320;
+  color: #ffb3ae;
+}
+.action-banner.action-fail .banner-icon { color: var(--red); }
+.banner-mid { flex: 1; min-width: 220px; }
+.banner-title { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.action-wait .banner-title { color: var(--orange); }
+.action-fail .banner-title { color: var(--red); }
+.banner-icon { flex: none; }
+.banner-sub { font-size: 12.5px; margin-top: 2px; color: inherit; opacity: .85; }
+.banner-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn.orange {
+  border-color: var(--orange-border);
+  background: rgba(255, 159, 10, .14);
+  color: #ffd9a0;
+}
+.btn.orange:hover { background: rgba(255, 159, 10, .24); }
+.flash-plan { outline: 2px solid var(--orange); outline-offset: 2px; }
 
 /* ── модалки ───────────────────────────────────────────────────── */
 .modal-back {
@@ -301,7 +402,7 @@ body.dragging-split { user-select: none !important; -webkit-user-select: none !i
 .toast.err { background: #3a1512; color: #ffb3ae; border-color: #5a2320; }
 .toast.fade { opacity: 0; }
 
-/* ── ship-kit ──────────────────────────────────────────────────── */
+/* ── ship-kit: зона прогонов (1.13 — карточки-«пайплайны») ─────── */
 .shipkit {
   margin-top: 18px;
   border: 1px solid var(--border);
@@ -309,16 +410,83 @@ body.dragging-split { user-select: none !important; -webkit-user-select: none !i
   padding: 12px 14px;
   background: var(--bg2);
 }
-.shipkit h3 { margin: 0 0 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.shipkit-run { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px dashed var(--border); }
-.shipkit-run:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
-.shipkit-run-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
-.shipkit-slots { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
-.shipkit-slot { display: inline-flex; gap: 6px; align-items: center; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; }
-.shipkit-queue { margin-bottom: 6px; padding: 6px 10px; background: #3d3410; border-radius: 7px; }
-.shipkit-wait { color: var(--yellow); }
-.shipkit-journal { margin-bottom: 4px; color: var(--muted); }
-.shipkit-journal .failure { color: var(--red); }
+.shipkit-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
+.shipkit h3 { margin: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.shipkit-run {
+  margin-top: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.shipkit-run-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.shipkit-run-head:hover { background: var(--bg2); }
+.run-toggle { color: var(--muted); width: 12px; flex: none; }
+.shipkit-run.collapsed .run-body { display: none; }
+.run-body { padding: 2px 12px 12px; }
+
+/* полоса слотов — аналог стадий S1→S2→S3 мокапа: слоты закрываются по очереди,
+   поэтому стрелки семантически честны; много слотов — горизонтальный скролл */
+.slot-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  white-space: nowrap;
+  padding: 2px 0 10px;
+  scrollbar-width: thin;
+  scrollbar-color: #3a4150 transparent;
+}
+.slot-arrow { color: var(--muted); flex: none; }
+.slot-chip {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 2px 9px;
+  font-family: var(--mono);
+  font-size: 12px;
+  flex: none;
+}
+.slot-chip .slot-glyph { font-size: 11px; }
+.slot-chip.done .slot-glyph { color: var(--green); }
+.slot-chip.open { color: var(--muted); }
+.slot-chip.wait {
+  border-color: var(--orange-border);
+  box-shadow: 0 0 6px rgba(255, 159, 10, .35);
+}
+.slot-chip.wait .slot-glyph { color: var(--orange); }
+
+.shipkit-queue {
+  margin-bottom: 10px;
+  padding: 7px 10px;
+  background: var(--orange-bg);
+  border: 1px solid var(--orange-border);
+  border-radius: 7px;
+}
+.shipkit-wait { color: var(--orange); }
+.shipkit-gate { margin-bottom: 4px; }
+.run-journal {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.run-journal .jhead { margin-bottom: 4px; }
+.jrow { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.jrow.failure { color: var(--red); }
+.jrow .jwait { color: var(--orange); }
 
 /* ── терминал ──────────────────────────────────────────────────── */
 .term-panel {
