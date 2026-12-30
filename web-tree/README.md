@@ -77,7 +77,7 @@ MCP-серверы, расширения). Кнопка «🤖 Qwen-сессия
 | `mcpConfigFile` | путь | готовый файл `{"mcpServers":{…}}` → `--mcp-config` как есть; задан вместе с `mcpServers` → warning, используется `mcpServers` |
 | `allowedMcpServers` | имена | `--allowed-mcp-server-names` — ограничить набор серверов сессии |
 | `extensions` | имена | `-e <имя>` — в запуске **только** перечисленные расширения (установка — заранее `qwen extensions install/link`; несуществующие cli тихо игнорирует) |
-| `model` | строка | `-m <id>` — модель сессии (`openai:glm-5.3-flash` или `glm-5.3`); флаг сильнее юзер-settings и `settings.model.name` |
+| `model` | строка | `-m <id>` — модель сессии; id — как в settings твоего cli (`model.name` или `modelProviders.*.id`, обычно без префикса: `glm-5.3-flash`; префиксованный `openai:…` — диалект Desktop-агента и cli может не резолвить); флаг сильнее юзер-settings и `settings.model.name` |
 | `approvalMode` | enum | `--approval-mode`: `plan` / `default` / `auto-edit` / `auto` / `yolo` — профиль как осознанный override (при глобальном yolo — рискованный проект в `plan`/`default`); если `command`/глобальный `qwen` содержат `--yolo`/`-y`, они вырезаются с warning (cli запрещает оба флага сразу) |
 | `includeDirectories` | пути | `--include-directories` — доп. каталоги воркспейса (напр. основной чекаут проекта); несуществующие при запуске пропускаются с warning |
 | `systemPrompt` / `systemPromptFile` | строка/путь | `--system-prompt` — свои правила вместо дефолтного системного промпта; оба заданы → warning, используется строка; нечитаемый файл → warning, флаг пропускается |
