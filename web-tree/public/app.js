@@ -8,7 +8,7 @@
 
   const POLL_MS = 4000;
   const BASE_FONT = 14;
-  const CLIENT_VERSION = '1.13.0'; // синхронно с package.json; selfcheck сверяет с сервером
+  const CLIENT_VERSION = '1.13.1'; // синхронно с package.json; selfcheck сверяет с сервером
   const RELOAD_KEY = 'webtree.autoreload'; // loop-guard автообновления вкладки
 
   async function api(path, opts) {
